@@ -134,3 +134,22 @@ Open items, in rough order:
 4. Bent to review the Dutch terms in the report; band headers "1,25k" / "3,15k" wrap onto two
    lines in the per-band table.
 5. Optional: language switch (Dutch / English) for the report.
+6. Façade sound insulation (gevelgeluidisolatie), GitHub issue #1 (the repo is public: no
+   standard text in issues). Bent's choices (3 Dec 2026): global loudspeaker method, no element
+   method; L1,2m recorded by walking along the façade at 2 m for about 30 s; rating
+   D2m,nT,w (C; Ctr) per ISO 717-1, verdict on D_Atr = D2m,nT,w + Ctr; the required D_Atr is an
+   input per measurement (Bent sets it in the study from LA,day / LA,night and the minimum; no
+   calculation in the program). No reverberation time is measured: T = T0 is assumed, so no
+   correction (a deviation the report must state: the result is effectively D2m). Bent does not
+   have ISO 16283-3, so the report must NOT claim it; describe the method instead. Background
+   correction: same rule as airborne (16283-1 9.2), our choice. NBN S 01-400-3:2026 (Bent sent
+   it; non-residential): 7.1 (measure per 16283-3, loudspeaker method recommended, openings
+   closed, vents at design flow), Table 11 (requirement), Annex M.3 (in-situ tolerance 3 dB,
+   5 dB for receiving rooms < 25 m3 that are not bedrooms: NOT the 2 / 4 dB of airborne).
+   NBN S 01-400-1:2022 Annex F.3 has the same 3 / 5 dB (value rounded to whole dB first), so
+   `calc/nbn.py` gets `"facade": 3` and the existing small-room rule gives the 5 dB. The -2
+   draft (F.2, schools) says 3 dB without the small-room rule; -2 is not implemented.
+   L1,2m and L2 are measured one after the other (Bent: simultaneous is not always possible);
+   -1 and -3 only recommend simultaneous measurement, so this is NOT a deviation. Samples:
+   `gevelgeluid_bron_L3`, `gevelgeluid_ontvangst_L1`, `gevelgeluid_BG_L2` (16 Nov 2026);
+   provisional D2m,w (C; Ctr) = 37 (-2; -6), D_Atr = 31 dB.

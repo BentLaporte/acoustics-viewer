@@ -3,7 +3,7 @@
 The `.SVL` files are measurements of clients and are git-ignored. The tests that need them are
 skipped when they are missing; with all of them present nothing is skipped. Put these files in
 this folder. Names are `<type>_<role>_L<number>`: the kind of measurement (luchtgeluid,
-contactgeluid, installatiegeluid; ontvangstruimte = shared by airborne and impact), the role
+contactgeluid, installatiegeluid, gevelgeluid; ontvangstruimte = shared by airborne and impact), the role
 (bron, ontvangst, BG = background, RT = reverberation time) and the instrument's file number.
 
 | File | What it is | Used by |
@@ -20,5 +20,8 @@ contactgeluid, installatiegeluid; ontvangstruimte = shared by airborne and impac
 | `installatiegeluid_L22.SVL` | SV 977D, installation noise level file (stationary), checked against SvanPC++ `Main results` (LAeq, LAFmax) | installation noise |
 | `installatiegeluid_BG_L39.SVL` | SV 977D, background level file of that room | installation noise |
 | `installatiegeluid_RT_L15.SVL`, `installatiegeluid_RT_L16.SVL` | SV 977D, reverberation time files of that room (no T30 at 400-630 Hz) | installation noise |
+| `gevelgeluid_bron_L3.SVL` | SV 977D, outdoor level L1,2m (loudspeaker, walking along the façade at 2 m, 30 s) | façade (planned) |
+| `gevelgeluid_ontvangst_L1.SVL` | SV 977D, receiving room level of that façade (30 s) | façade (planned) |
+| `gevelgeluid_BG_L2.SVL` | SV 977D, background level of that receiving room (30 s); no reverberation time measured | façade (planned) |
 
 Run `python -m pytest -rs` to see which tests are skipped and why.
