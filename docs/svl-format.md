@@ -59,6 +59,16 @@ first record is preceded by 4 words (four values like 0xB0xx); if the buffer was
 expected value from the header and verifies it on the data (977D records start with a flag word 0,
 977C records are framed), so a misalignment cannot go unnoticed.
 
+## Record flag
+The first word of a record is 0, or 1 for a second the instrument marked. Seen on loud
+source-room seconds of a 977D (Himpe L1: seconds 1-6) and a 977C (KPW S_L10: seconds 4-5). The
+SvanPC++ ASCII view of L1 shows the same words (as `0.01` = raw 1, every 157th word), so the
+reading is right; what the mark means is not documented (probably overload, not verified).
+When a 977D file has flags 1, the flags alone cannot confirm the alignment, so the reader also
+requires the stored whole-file spectrum tag (12875, 257) in its place behind the last record and
+at least one second with flag 0. Any other flag value is refused. Calculations leave the marked
+seconds out (`SvlFile.usable`) and the remarks name them; the level history still shows them.
+
 ## Common
 - 0x22: measurement name (ASCII, space padded). Serial number near 0xE8.
 - 0x26E: 1/x octave settings: `74, 12, 0x0101, 10, 3, first_index, n_bands`.
@@ -67,7 +77,7 @@ expected value from the header and verifies it on the data (977D records start w
 - Buffer header: tag 0x120F at 0x5C8 followed by mode, step, buffer size,
   number of records.
 
-## Spectrum files (L1, A_L2, B_L2, C_L20): 45 bands, 1 record per second
+## Spectrum files (L1, luchtgeluid_bron_L2, luchtgeluid_ontvangst_L2, ontvangstruimte_BG_L20): 45 bands, 1 record per second
 Record of 157 words starting at 0x5EC: 1 flag word, 12 unidentified values,
 then 3 x (45 band levels + 3 broadband values A, C, Z).
 - The 3rd spectrum of each second is LZeq(1 s), verified (energy average over
@@ -79,7 +89,7 @@ then 3 x (45 band levels + 3 broadband values A, C, Z).
 - Whole-file LZeq spectrum stored at word 2452 (45 bands + LAeq, LCeq, LZeq),
   preceded by the words 12875, 257.
 
-## Reverberation time file (L11 / B_L11, 977C_RT): 31 bands, 20 ms logger
+## Reverberation time file (L11 / ontvangstruimte_RT_L11, 977C_RT_L34): 31 bands, 20 ms logger
 The buffer starts with 4 words before the first record. Records of 35 words (flag, 31 bands
 20 Hz-20 kHz, 3 broadband A, C, Z). On the 977D the records follow each other (the first one
 at tag + 0x2C); on the 977C each record is 37 words: one word in front (0xC625 = -14811 in the
@@ -100,6 +110,12 @@ contents': LApeak/LAFmax/LAFmin/LAeq, LApeak/LASmax/LASmin/LAeq, LZpeak/LZFmax/L
 977C example). eq equals LAeq / LZeq of the Leq spectrum; the two A profiles share peak and eq.
 max and min are detector values that can lag at sudden changes (a quiet second after a loud one
 can show a high max).
+
+Used and verified: the LAFmax of profile 1 (installation noise). For a 977D file
+(installatiegeluid_L22, 10 s) the highest per-second max, the lowest per-second min and the
+highest peak of profile 1 reproduce SvanPC++ "Main results" P1 (A, Fast): Lmax 46.1, Lmin 43.1,
+Lpeak 60.1. The A total of the 1/3-octave Lmax spectra is *not* the LAFmax (47.1 dB there). The
+reader checks that profile 1 is A-weighted (its eq equals the LAeq); Fast is assumed.
 
 ## Not decoded
 Calibration data, other settings (other band counts, step times, profiles). A level file of a

@@ -12,7 +12,7 @@ from calc.building import (AirborneSituation, ImpactSituation, Project, Room)  #
 from helpers import make_variant  # noqa: E402
 
 S = Path(__file__).parent.parent / "samples"
-NEED = ["A_L2.SVL", "B_L2.SVL", "B_L4.SVL", "C_L20.SVL", "B_L11.SVL"]
+NEED = ["luchtgeluid_bron_L2.SVL", "luchtgeluid_ontvangst_L2.SVL", "contactgeluid_L4.SVL", "ontvangstruimte_BG_L20.SVL", "ontvangstruimte_RT_L11.SVL"]
 pytestmark = pytest.mark.skipif(not all((S / n).exists() for n in NEED),
                                 reason="sample files missing")
 
@@ -30,14 +30,14 @@ def settings(tmp_path):
 
 
 def project(tmp_path) -> Project:
-    quiet = make_variant(S / "B_L2.SVL", tmp_path / "C_recv.SVL", -3.0)
+    quiet = make_variant(S / "luchtgeluid_ontvangst_L2.SVL", tmp_path / "C_recv.SVL", -3.0)
     f = lambda n: str(S / n)                                          # noqa: E731
-    p = Project(name="Demo", background_files=[f("C_L20.SVL")])
-    p.rooms = [Room("A"), Room("B", [f("B_L11.SVL")]), Room("C", [f("B_L11.SVL")])]
-    p.airborne = [AirborneSituation("A", "B", [f("A_L2.SVL")], [f("B_L2.SVL")]),
-                  AirborneSituation("A", "C", [f("A_L2.SVL")], [str(quiet)], "louder speaker"),
-                  AirborneSituation("A", "B", [f("A_L2.SVL")], [f("nope.SVL")], "broken")]
-    p.impact = [ImpactSituation("B", [f("B_L4.SVL")], "A", "carpet")]
+    p = Project(name="Demo", background_files=[f("ontvangstruimte_BG_L20.SVL")])
+    p.rooms = [Room("A"), Room("B", [f("ontvangstruimte_RT_L11.SVL")]), Room("C", [f("ontvangstruimte_RT_L11.SVL")])]
+    p.airborne = [AirborneSituation("A", "B", [f("luchtgeluid_bron_L2.SVL")], [f("luchtgeluid_ontvangst_L2.SVL")]),
+                  AirborneSituation("A", "C", [f("luchtgeluid_bron_L2.SVL")], [str(quiet)], "louder speaker"),
+                  AirborneSituation("A", "B", [f("luchtgeluid_bron_L2.SVL")], [f("nope.SVL")], "broken")]
+    p.impact = [ImpactSituation("B", [f("contactgeluid_L4.SVL")], "A", "carpet")]
     return p
 
 
@@ -204,7 +204,7 @@ def test_rt_kind_and_background_change_recalculate(app, settings, tmp_path):
     assert page.air_table.item(0, 2).text() == "-"
     assert "reverberation time missing" in page.air_table.item(0, 7).text()
     page.rt_kind.setCurrentIndex(page.rt_kind.findData("t30"))
-    loud = make_variant(S / "C_L20.SVL", tmp_path / "loud.SVL", 40.0)
+    loud = make_variant(S / "ontvangstruimte_BG_L20.SVL", tmp_path / "loud.SVL", 40.0)
     page.bg_row.set_paths([str(loud)])                                               # emits changed
     assert page.project.background_files == [str(loud)]
     assert "within 6 dB" in page.air_table.item(0, 7).text()
@@ -259,8 +259,8 @@ def test_dialogs(app, settings, tmp_path):
     assert room.room().name == "B" and room.room().rt_files == p.rooms[1].rt_files
     assert room.room().background_files == []
     room.own_bg.setChecked(True)
-    room.bg.set_paths([str(S / "C_L20.SVL")])
-    assert room.room().background_files == [str(S / "C_L20.SVL")]
+    room.bg.set_paths([str(S / "ontvangstruimte_BG_L20.SVL")])
+    assert room.room().background_files == [str(S / "ontvangstruimte_BG_L20.SVL")]
     dlg = SituationDialog("airborne", p, settings, [], p.airborne[1])
     s = dlg.situation()
     assert (s.source_room, s.receiver_room, s.comment) == ("A", "C", "louder speaker")
@@ -346,11 +346,11 @@ def test_add_and_edit_measurement_dirty_only_when_changed(app, settings, tmp_pat
     page.dirty = False
     FakeSituationDialog.new_room = None
     f = lambda n: str(S / n)                                                     # noqa: E731
-    FakeSituationDialog.answer = AirborneSituation("B", "C", [f("A_L2.SVL")], [f("B_L2.SVL")])
+    FakeSituationDialog.answer = AirborneSituation("B", "C", [f("luchtgeluid_bron_L2.SVL")], [f("luchtgeluid_ontvangst_L2.SVL")])
     page.add_measurement("airborne")
     assert page.dirty and page.project.airborne[-1].base_name == "airborne B to C"
     assert page.air_table.rowCount() == 4
-    FakeSituationDialog.answer = ImpactSituation("C", [f("B_L4.SVL")], comment="tile")
+    FakeSituationDialog.answer = ImpactSituation("C", [f("contactgeluid_L4.SVL")], comment="tile")
     page.meas_table.selectRow(page.meas_table.rowCount() - 1)
     page.edit_measurement()                                                      # replaces the impact row
     assert page.project.impact[0].comment == "tile" and page.imp_table.item(0, 2).text() == "44"
@@ -393,6 +393,10 @@ def test_basis_selection_changes_check_and_titles(app, settings, tmp_path):
     page.air_basis.setCurrentIndex(page.air_basis.findData("wc"))          # 54 + C(-1) = 53
     assert page.project.airborne_basis == "wc" and page.dirty
     assert page.air_table.horizontalHeaderItem(5).text() == "Req. (DnT,w + C)"
+    # 1 dB short: within the 2 dB in-situ tolerance of NBN S 01-400-1 5.4
+    assert page.air_table.item(0, 6).text() == "Complies within tolerance (\u22121 dB)"
+    page.nbn_tolerance.setChecked(False)                                   # strict check
+    assert page.project.nbn_tolerance is False
     assert page.air_table.item(0, 6).text() == "Does not comply (\u22121 dB)"
     assert page.air_bars.plot.titleLabel.text == "DnT,w + C"
     assert page.meas_table.item(0, 1).text() == "\u2265 54 dB"
@@ -418,7 +422,7 @@ def test_bulk_set_requirement(app, settings, tmp_path, monkeypatch):
         seen = None
         values_ = {}
 
-        def __init__(self, project, n_airborne, n_impact, parent=None):
+        def __init__(self, project, n_airborne, n_impact, n_installation=0, n_facade=0, parent=None):
             FakeDialog.seen = (n_airborne, n_impact)
 
         def exec(self):
@@ -491,6 +495,7 @@ class FakeReportDialog:
     bands_ = True
     photos_ = True
     dates_ = True
+    files_ = False           # the file list on measurement pages (off by default)
     open_ = False
     extra_ = {}              # other switches, e.g. {'requirements': False}
     seen = None
@@ -518,6 +523,7 @@ class FakeReportDialog:
         return ReportOptions(per_measurement_pages=self.pages.isChecked(),
                              per_band_tables=self.bands.isChecked(),
                              room_photos=self.photos.isChecked(), file_dates=self.dates.isChecked(),
+                             measurement_files=FakeReportDialog.files_,
                              **FakeReportDialog.extra_, date=self.report_date())
 
 
@@ -793,6 +799,7 @@ def test_export_passes_the_dates_option_and_stores_the_equipment(app, settings, 
     FakeReportDialog.accepted, FakeReportDialog.open_ = True, False
     FakeReportDialog.pages_, FakeReportDialog.bands_, FakeReportDialog.photos_ = True, False, True
     FakeReportDialog.info_ = ReportInfo(equipment="Calibrator X")
+    FakeReportDialog.files_ = True                                    # dates need the file list
     _patch_export(monkeypatch, tmp_path / "d.pdf")
     for wanted in (True, False):
         FakeReportDialog.dates_ = wanted
@@ -802,7 +809,7 @@ def test_export_passes_the_dates_option_and_stores_the_equipment(app, settings, 
         assert ("22/09/2026 12:11" in text) is wanted
         assert "Calibrator X" in text and "SV 977D" in text           # equipment is always there
     assert page.project.report.equipment == "Calibrator X"            # remembered in the project
-    FakeReportDialog.dates_ = True
+    FakeReportDialog.dates_, FakeReportDialog.files_ = True, False
 
 
 # ------------------------------------------------------------------ report switches
@@ -816,7 +823,10 @@ def test_report_dialog_has_a_checkbox_for_every_switch(app, settings, tmp_path):
     photos = d.toggles["room_photos"]
     assert not photos.isEnabled() and not photos.isChecked()
     got = d.report_options()
-    assert all(getattr(got, t.key) for t in TOGGLES)          # the disabled one keeps its default
+    assert all(getattr(got, t.key) == t.default for t in TOGGLES)  # disabled ones keep theirs
+    assert not d.files.isChecked() and not d.dates.isEnabled()     # dates only with the files
+    d.files.setChecked(True)
+    assert d.dates.isEnabled()
     d.toggles["requirements"].setChecked(False)
     d.toggles["term_ctr"].setChecked(False)
     assert not d.report_options().requirements and not d.report_options().term_ctr
@@ -879,3 +889,12 @@ def test_export_remembers_the_switches_in_the_project(app, settings, tmp_path, m
         assert not other.dirty
     finally:
         FakeReportDialog.extra_ = {}
+
+
+def test_room_dialog_keeps_volume_and_bedroom(app, settings):
+    from gui.building_dialogs import RoomDialog
+    dlg = RoomDialog(settings, [], Room("B", volume=18.5, bedroom=True))
+    assert dlg.volume.value() == 18.5 and dlg.bedroom.isChecked()
+    assert (dlg.room().volume, dlg.room().bedroom) == (18.5, True)
+    dlg = RoomDialog(settings, [])                      # a new room: volume unknown
+    assert dlg.volume.text() == "unknown" and dlg.room().volume is None

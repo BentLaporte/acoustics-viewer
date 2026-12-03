@@ -8,22 +8,27 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from calc.building import (AIRBORNE_BASES, IMPACT_BASES, Evaluated, Project, Room,
+from calc.building import (AIRBORNE_BASES, FACADE_SHORT, IMPACT_BASES, KINDS, Evaluated,
+                           Project, Room,
                            airborne_details_files, evaluate_project, impact_details_files,
                            load_project, save_project)
 from export.report_options import ReportOptions
 
-from .building_dialogs import ReportDialog, RequirementsDialog, RoomDialog, SituationDialog
+from .building_dialogs import (FacadeDialog, ReportDialog, RequirementsDialog, RoomDialog,
+                               SituationDialog)
+from .installation_dialog import InstallationDialog
 from calc.colors import style_of
 from calc.iso717 import BANDS
 
 from .thumbs import thumbnail
-from .widgets import FileRow, N_BANDS, band_axis, minus, num, pen
+from .background_window import BackgroundRow
+from .widgets import N_BANDS, band_axis, minus, num, pen
 
 ROW_ERROR, ROW_WARN = "#f5b7b1", "#fdebd0"
-CHECK_BG = {"complies": "#d5f5e3", "fails": "#f5b7b1", "inconclusive": "#fdebd0",
-            "no_result": "#eaecee", "none": None}
-CHECK_FG = {"complies": "#1e8449", "fails": "#c0392b", "inconclusive": "#b9770e"}
+CHECK_BG = {"complies": "#d5f5e3", "tolerance": "#eef6d5", "fails": "#f5b7b1",
+            "inconclusive": "#fdebd0", "no_result": "#eaecee", "none": None}
+CHECK_FG = {"complies": "#1e8449", "tolerance": "#6b8e23", "fails": "#c0392b",
+            "inconclusive": "#b9770e"}
 
 
 def _cell(text, align=QtCore.Qt.AlignCenter, bg=None):
@@ -206,7 +211,7 @@ class BuildingPage(QtWidgets.QWidget):
         self.name_edit.editingFinished.connect(self.name_changed)
         nr.addWidget(self.name_edit, 1)
         form.addLayout(nr)
-        self.bg_row = FileRow("Building background", self.settings)
+        self.bg_row = BackgroundRow("Building background", self.settings)
         self.bg_row.label.setFixedWidth(150)
         self.bg_row.changed.connect(self.background_changed)
         form.addWidget(self.bg_row)
@@ -231,13 +236,24 @@ class BuildingPage(QtWidgets.QWidget):
         self.imp_basis.currentIndexChanged.connect(self.basis_changed)
         br.addWidget(self.air_basis)
         br.addWidget(self.imp_basis)
+        # NBN S 01-400 in situ: a result may be 2 dB (installation 1 dB) worse than required
+        self.nbn_tolerance = QtWidgets.QCheckBox("with NBN tolerance")
+        self.nbn_tolerance.setToolTip(
+            "NBN S 01-400-1:2022 5.4, 6.4, 8.4, F.3: a measured result complies when it is at "
+            "most 2 dB worse than the requirement (installation noise 1 dB, façade 3 dB); 4 dB "
+            "(3 dB, façade 5 dB) for receiving rooms under 25 m3 that are not bedrooms. Such "
+            "results are shown as "
+            "'complies within tolerance'. Off: strict check.")
+        self.nbn_tolerance.toggled.connect(self.tolerance_changed)
+        br.addWidget(self.nbn_tolerance)
         br.addStretch(1)
         form.addLayout(br)
         lay.addWidget(box)
 
         rooms_box = QtWidgets.QGroupBox("Rooms (source and receiving rooms)")
         rl = QtWidgets.QVBoxLayout(rooms_box)
-        self.rooms_table = _table(["Room", "Reverberation time", "Background", "Photos"],
+        self.rooms_table = _table(["Room", "Reverberation time", "Background", "Photos",
+                                   "Volume"],
                                   stretch_col=1)
         self.rooms_table.doubleClicked.connect(self.edit_room)
         rl.addWidget(self.rooms_table)
@@ -252,7 +268,10 @@ class BuildingPage(QtWidgets.QWidget):
         self.meas_table.doubleClicked.connect(self.edit_measurement)
         ml.addWidget(self.meas_table)
         ml.addLayout(self.buttons([("Add airborne...", lambda: self.add_measurement("airborne")),
-                                   ("Add impact...", lambda: self.add_measurement("impact"))]))
+                                   ("Add impact...", lambda: self.add_measurement("impact")),
+                                   ("Add installation...",
+                                    lambda: self.add_measurement("installation")),
+                                   ("Add façade...", lambda: self.add_measurement("facade"))]))
         ml.addLayout(self.buttons([("Edit...", self.edit_measurement),
                                    ("Duplicate", self.duplicate_measurement),
                                    ("Remove", self.remove_measurement),
@@ -283,9 +302,30 @@ class BuildingPage(QtWidgets.QWidget):
                                  "L'nT,w", "C_I", "Requirement", "Check", "Notes"],
                                 stretch_col=None)
         self.imp_bars = RatingBars("L'nT,w", "lower is better")
-        for title, table, bars in (("Airborne sound insulation", self.air_table, self.air_bars),
-                                   ("Impact sound", self.imp_table, self.imp_bars)):
+        # installation noise: one A-weighted value per measurement, the quantity per row
+        self.ins_table = _table(["Show", "Measurement", "Value", "Quantity", "Requirement",
+                                 "Check", "Notes"], stretch_col=None)
+        self.ins_bars = RatingBars("Installation noise", "lower is better")
+        # façade: the compared quantity is chosen per measurement (default D_Atr), so it has
+        # its own column, and the bars show the compared value
+        self.fac_table = _table(["Show", "Measurement", "D2m,nT,w", "C", "Ctr", "Compared",
+                                 "Req.", "Check", "Notes"], stretch_col=None)
+        self.fac_table.horizontalHeaderItem(5).setToolTip(
+            "The value the requirement is checked against, chosen per measurement: "
+            "D_Atr = D2m,nT,w + Ctr (NBN S 01-400), D2m,A = D2m,nT,w + C (shared gallery) "
+            "or D2m,nT,w")
+        self.fac_bars = RatingBars("Façade", "higher is better")
+        self.tables = {"airborne": self.air_table, "impact": self.imp_table,
+                       "installation": self.ins_table, "facade": self.fac_table}
+        self.bars = {"airborne": self.air_bars, "impact": self.imp_bars,
+                     "installation": self.ins_bars, "facade": self.fac_bars}
+        self.sections = {}
+        for kind, title in (("airborne", "Airborne sound insulation"), ("impact", "Impact sound"),
+                            ("installation", "Installation noise"),
+                            ("facade", "Façade sound insulation")):
+            table, bars = self.tables[kind], self.bars[kind]
             sec = QtWidgets.QWidget()
+            self.sections[kind] = sec
             sl = QtWidgets.QVBoxLayout(sec)
             sl.setContentsMargins(0, 0, 0, 0)
             lab = QtWidgets.QLabel(f"<b>{title}</b>")
@@ -304,6 +344,8 @@ class BuildingPage(QtWidgets.QWidget):
         self.imp_curves = CurvesChart("Standardized impact sound level L'nT", "L'nT")
         self.tabs.addTab(self.air_curves, "Airborne: DnT per band")
         self.tabs.addTab(self.imp_curves, "Impact: L'nT per band")
+        self.fac_curves = CurvesChart("Standardized level difference D2m,nT", "D2m,nT")
+        self.tabs.addTab(self.fac_curves, "Façade: D2m,nT per band")
         self.compliance = QtWidgets.QLabel()
         self.compliance.setTextFormat(QtCore.Qt.RichText)
         self.compliance.setWordWrap(True)
@@ -346,12 +388,19 @@ class BuildingPage(QtWidgets.QWidget):
             combo.blockSignals(True)
             combo.setCurrentIndex(max(0, combo.findData(value)))
             combo.blockSignals(False)
+        self.nbn_tolerance.blockSignals(True)
+        self.nbn_tolerance.setChecked(p.nbn_tolerance)
+        self.nbn_tolerance.blockSignals(False)
 
         t = self.rooms_table
         t.setRowCount(len(p.rooms))
         for i, r in enumerate(p.rooms):
             t.setItem(i, 0, _cell(r.name, QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter))
-            t.setItem(i, 1, _cell(self.files_text(r.rt_files) or "-"))
+            rt = _cell((self.files_text(r.rt_files) or "-")
+                       + (" (other room)" if r.rt_from else ""))
+            if r.rt_from:
+                rt.setToolTip(f"Measured in: {r.rt_from}")
+            t.setItem(i, 1, rt)
             t.setItem(i, 2, _cell("own: " + self.files_text(r.background_files)
                                   if r.background_files else "building"))
             photos = _cell(str(len(r.photos)) if r.photos else "-")
@@ -361,10 +410,11 @@ class BuildingPage(QtWidgets.QWidget):
                     photos.setIcon(QtGui.QIcon(pix))
                 photos.setToolTip("\n".join(Path(ph.path).name for ph in r.photos))
             t.setItem(i, 3, photos)
+            vol = "-" if r.volume is None else f"{r.volume:g} m\u00b3"
+            t.setItem(i, 4, _cell(vol + (", bedroom" if r.bedroom else "")))
         m = self.meas_table
         names = p.situation_names()
-        reqs = [self.requirement_text("airborne", x.requirement) for x in p.airborne] + \
-               [self.requirement_text("impact", x.requirement) for x in p.impact]
+        reqs = [self.requirement_text(x.kind, x.requirement) for x in p.all_situations()]
         m.setRowCount(len(names))
         for i, (name, req) in enumerate(zip(names, reqs)):
             c = _cell(name, QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
@@ -374,10 +424,11 @@ class BuildingPage(QtWidgets.QWidget):
 
     @staticmethod
     def requirement_text(kind: str, value) -> str:
-        """'>= 54 dB' for airborne (at least), '<= 58 dB' for impact (at most); '' if none."""
+        """'>= 54 dB' for airborne and fa\u00e7ade (at least), '<= 58 dB' for impact and installation
+        noise (at most); '' if none."""
         if value is None:
             return ""
-        return f"{'\u2265' if kind == 'airborne' else '\u2264'} {value} dB"
+        return f"{'\u2265' if kind in ('airborne', 'facade') else '\u2264'} {value} dB"
 
     @staticmethod
     def files_text(paths) -> str:
@@ -403,6 +454,11 @@ class BuildingPage(QtWidgets.QWidget):
         self.populate_setup()                     # the requirement column names the basis
         self.refresh()
 
+    def tolerance_changed(self, on: bool):
+        self.project.nbn_tolerance = on
+        self.mark_dirty()
+        self.refresh()                            # the checks change
+
     def rt_kind_changed(self):
         self.project.rt_kind = self.rt_kind.currentData()
         self.mark_dirty()
@@ -424,13 +480,15 @@ class BuildingPage(QtWidgets.QWidget):
             text += f", {warn} with remarks"
         counts = self.check_counts()
         if counts["with"]:
-            text += (f"; requirements: {counts['complies']} comply, {counts['fails']} do not "
+            text += (f"; requirements: {counts['complies'] + counts['tolerance']} comply, "
+                     f"{counts['fails']} do not "
                      f"comply, {counts['inconclusive']} not conclusive")
         self.update_compliance(counts)
         self.message.emit(text)
 
     def check_counts(self) -> dict:
-        c = {"complies": 0, "fails": 0, "inconclusive": 0, "no_result": 0, "none": 0}
+        c = {"complies": 0, "tolerance": 0, "fails": 0, "inconclusive": 0, "no_result": 0,
+             "none": 0}
         for e in self.evaluated:
             c[e.check.status] += 1
         c["with"] = len(self.evaluated) - c["none"]
@@ -444,12 +502,14 @@ class BuildingPage(QtWidgets.QWidget):
             self.compliance.setText("No requirements set yet: give a measurement a requirement "
                                     "(Edit... or Set requirement...) to check compliance.")
             return
-        parts = [f"<b style='color:{CHECK_FG['complies']}'>{c['complies']} comply</b>",
-                 f"<b style='color:{CHECK_FG['fails']}'>{c['fails']} do not comply</b>"]
+        parts = [f"<b style='color:{CHECK_FG['complies']}'>{c['complies']} comply</b>"]
+        if c["tolerance"]:
+            parts.append(f"<b style='color:{CHECK_FG['tolerance']}'>{c['tolerance']} comply "
+                         "within the NBN tolerance</b>")
+        parts.append(f"<b style='color:{CHECK_FG['fails']}'>{c['fails']} do not comply</b>")
         if c["inconclusive"]:
             parts.append(f"<b style='color:{CHECK_FG['inconclusive']}'>{c['inconclusive']} "
-                         "not conclusive</b> (bands close to the background could change the "
-                         "result)")
+                         "not conclusive</b> (background noise could change the result)")
         if c["no_result"]:
             parts.append(f"{c['no_result']} without result")
         if c["none"]:
@@ -462,16 +522,23 @@ class BuildingPage(QtWidgets.QWidget):
     def update_overview(self):
         p = self.project
         basis = {"airborne": AIRBORNE_BASES[p.airborne_basis], "impact": IMPACT_BASES[p.impact_basis]}
-        for table, kind in ((self.air_table, "airborne"), (self.imp_table, "impact")):
+        # a section without measurements is hidden; an empty building shows the two insulation
+        # sections, as before installation noise existed
+        present = {e.kind for e in self.evaluated} or {"airborne", "impact"}
+        for kind in KINDS:
+            self.sections[kind].setVisible(kind in present)
+        for kind, table in self.tables.items():
             table.blockSignals(True)
             # the requirement column is named after the quantity it is checked against
-            req_col = 5 if kind == "airborne" else 4
-            table.horizontalHeaderItem(req_col).setText(f"Req. ({basis[kind]})")
-            table.horizontalHeaderItem(req_col).setToolTip(
-                f"Requirement, checked against {basis[kind]}")
+            # (installation noise: the quantity is per measurement, in its own column)
+            req_col = {"airborne": 5, "facade": 6}.get(kind, 4)
+            if kind in basis:
+                table.horizontalHeaderItem(req_col).setText(f"Req. ({basis[kind]})")
+                table.horizontalHeaderItem(req_col).setToolTip(
+                    f"Requirement, checked against {basis[kind]}")
             head = table.horizontalHeader()
             head.setSectionResizeMode(1, QtWidgets.QHeaderView.Interactive)
-            table.setColumnWidth(1, 250)
+            table.setColumnWidth(1, 170 if kind == "facade" else 250)   # façade labels are short
             items = [e for e in self.evaluated if e.kind == kind]
             table.setRowCount(len(items))
             left = QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter
@@ -491,8 +558,15 @@ class BuildingPage(QtWidgets.QWidget):
                 if kind == "airborne":
                     numbers = [value, minus(r.c) if r and r.c is not None else "-",
                                minus(r.ctr) if r and r.ctr is not None else "-"]
-                else:
+                elif kind == "impact":
                     numbers = [value, minus(r.ci) if r and r.ci is not None else "-"]
+                elif kind == "facade":                  # + the compared value, e.g. D_Atr
+                    compared = "-" if e.assessed is None else f"{minus(e.assessed)}"
+                    numbers = [value, minus(r.c) if r and r.c is not None else "-",
+                               minus(r.ctr) if r and r.ctr is not None else "-",
+                               f"{FACADE_SHORT[e.basis]} = {compared}"]
+                else:
+                    numbers = [value, e.basis_label]
                 chk = e.check
                 margin = "" if chk.margin is None else f" ({chk.margin:+d} dB)".replace("-", "\u2212")
                 notes = "; ".join(e.notes)
@@ -524,7 +598,7 @@ class BuildingPage(QtWidgets.QWidget):
     def visibility_changed(self, item):
         if item.column() != 0:
             return
-        kind = "airborne" if item.tableWidget() is self.air_table else "impact"
+        kind = next(k for k, t in self.tables.items() if t is item.tableWidget())
         key = (kind, item.data(QtCore.Qt.UserRole))
         if item.checkState() == QtCore.Qt.Checked:
             self.hidden.discard(key)
@@ -545,6 +619,22 @@ class BuildingPage(QtWidgets.QWidget):
                      "impact": IMPACT_BASES[self.project.impact_basis]}[kind]
             bars.update_items([(e.label, self.style(e)[0], e.assessed, e.requirement)
                                for e in vis], title)
+        vis = self.visible("facade")
+        self.fac_curves.update_items([(e.label, *self.style(e), e.curve, e.result.status == "limit")
+                                      for e in vis if e.ok])
+        bases = sorted({e.basis_label for e in vis})
+        self.fac_bars.update_items([(e.label if len(bases) == 1 else f"{FACADE_SHORT[e.basis]}: {e.label}",
+                                     self.style(e)[0], e.assessed, e.requirement) for e in vis],
+                                   # several bases: each bar names its own, the title stays short
+                                   bases[0] if len(bases) == 1 else "Façade: compared value")
+        # the façade tab only when the building has façade measurements
+        self.tabs.setTabVisible(self.tabs.indexOf(self.fac_curves),
+                                any(e.kind == "facade" for e in self.evaluated))
+        vis = self.visible("installation")
+        quantities = sorted({e.basis_label for e in vis})
+        self.ins_bars.update_items([(f"{e.basis_label}: {e.label}", self.style(e)[0],
+                                     e.assessed, e.requirement) for e in vis],
+                                   " / ".join(quantities) or "Installation noise")
 
     def style(self, e):
         return style_of(self.color_index(e))
@@ -577,18 +667,22 @@ class BuildingPage(QtWidgets.QWidget):
                 for s in self.project.impact:
                     s.receiver_room = new.name if s.receiver_room == old.name else s.receiver_room
                     s.tapping_room = new.name if s.tapping_room == old.name else s.tapping_room
+                for s in self.project.installation:
+                    s.receiver_room = new.name if s.receiver_room == old.name else s.receiver_room
+                    s.source_room = new.name if s.source_room == old.name else s.source_room
+                for s in self.project.facade:
+                    s.receiver_room = new.name if s.receiver_room == old.name else s.receiver_room
             self.project.rooms[i] = new
             self.project.sort_rooms()
             self.changed()
 
     def users_of(self, room: str) -> list[str]:
         p = self.project
-        names = p.situation_names()
-        n = len(p.airborne)
-        return ([names[i] for i, s in enumerate(p.airborne)
-                 if room in (s.source_room, s.receiver_room)] +
-                [names[n + i] for i, s in enumerate(p.impact)
-                 if room in (s.receiver_room, s.tapping_room)])
+        other = {"airborne": "source_room", "impact": "tapping_room",
+                 "installation": "source_room",
+                 "facade": "receiver_room"}       # the façade label is not a room
+        return [name for s, name in zip(p.all_situations(), p.situation_names())
+                if room in (s.receiver_room, getattr(s, other[s.kind]))]
 
     def remove_room(self):
         i = self.selected_row(self.rooms_table)
@@ -607,18 +701,28 @@ class BuildingPage(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ measurements
     def locate(self, row):
-        """Table row -> (kind, index in the project list)."""
-        n = len(self.project.airborne)
-        return ("airborne", row) if row < n else ("impact", row - n)
+        """Table row -> (kind, index in the project list); rows follow all_situations()."""
+        for kind in KINDS:
+            n = len(self.project.situations(kind))
+            if row < n:
+                return kind, row
+            row -= n
+        raise IndexError("no such measurement")
+
+    def situation_dialog(self, kind, taken, situation=None):
+        if kind == "installation":
+            return InstallationDialog(self.project, self.settings, taken, situation, parent=self)
+        if kind == "facade":
+            return FacadeDialog(self.project, self.settings, taken, situation, parent=self)
+        return SituationDialog(kind, self.project, self.settings, taken, situation, parent=self)
 
     def add_measurement(self, kind):
         n_rooms = len(self.project.rooms)
-        taken = [x.base_name for x in (*self.project.airborne, *self.project.impact)]
-        dlg = SituationDialog(kind, self.project, self.settings, taken, parent=self)
+        taken = [x.base_name for x in self.project.all_situations()]
+        dlg = self.situation_dialog(kind, taken)
         accepted = dlg.exec()
         if accepted:
-            (self.project.airborne if kind == "airborne" else self.project.impact).append(
-                dlg.situation())
+            self.project.situations(kind).append(dlg.situation())
         if accepted or len(self.project.rooms) != n_rooms:     # rooms may be created in the dialog
             self.changed()
 
@@ -627,12 +731,11 @@ class BuildingPage(QtWidgets.QWidget):
         if row < 0:
             return
         kind, i = self.locate(row)
-        lst = self.project.airborne if kind == "airborne" else self.project.impact
+        lst = self.project.situations(kind)
         old = lst[i]
         n_rooms = len(self.project.rooms)
-        taken = [x.base_name for x in (*self.project.airborne, *self.project.impact)
-                 if x is not old]
-        dlg = SituationDialog(kind, self.project, self.settings, taken, old, parent=self)
+        taken = [x.base_name for x in self.project.all_situations() if x is not old]
+        dlg = self.situation_dialog(kind, taken, old)
         accepted = dlg.exec()
         if accepted:
             lst[i] = dlg.situation()
@@ -644,9 +747,9 @@ class BuildingPage(QtWidgets.QWidget):
         if row < 0:
             return
         kind, i = self.locate(row)
-        lst = self.project.airborne if kind == "airborne" else self.project.impact
+        lst = self.project.situations(kind)
         clone = copy.deepcopy(lst[i])
-        taken = {x.base_name for x in (*self.project.airborne, *self.project.impact)}
+        taken = {x.base_name for x in self.project.all_situations()}
         base, n = f"{clone.comment} copy".strip(), 2         # 'carpet copy', 'copy', 'copy 2'...
         clone.comment = base
         while clone.base_name in taken:
@@ -659,7 +762,7 @@ class BuildingPage(QtWidgets.QWidget):
         if row < 0:
             return
         kind, i = self.locate(row)
-        lst = self.project.airborne if kind == "airborne" else self.project.impact
+        lst = self.project.situations(kind)
         name = self.project.situation_names()[row]
         ok = QtWidgets.QMessageBox.question(self, "Remove measurement",
                                             f"Remove '{name}' from the building?")
@@ -679,15 +782,15 @@ class BuildingPage(QtWidgets.QWidget):
                 self, "Set requirement",
                 "Select one or more measurements first (Ctrl or Shift + click for several).")
             return
-        n_air = sum(1 for k, _ in sel if k == "airborne")
-        dlg = RequirementsDialog(self.project, n_air, len(sel) - n_air, parent=self)
+        n = {k: sum(1 for kind, _ in sel if kind == k) for k in KINDS}
+        dlg = RequirementsDialog(self.project, n["airborne"], n["impact"], n["installation"],
+                                 n_facade=n["facade"], parent=self)
         if not dlg.exec():
             return
         values = dlg.values()
         for kind, i in sel:
             if kind in values:
-                lst = self.project.airborne if kind == "airborne" else self.project.impact
-                lst[i].requirement = values[kind]
+                self.project.situations(kind)[i].requirement = values[kind]
         self.changed()
 
     def show_details(self):
@@ -695,6 +798,9 @@ class BuildingPage(QtWidgets.QWidget):
         if row < 0:
             return
         kind, i = self.locate(row)
+        if kind in ("installation", "facade"):  # their details are in their dialog
+            self.edit_measurement()
+            return
         if kind == "airborne":
             files = airborne_details_files(self.project, self.project.airborne[i])
         else:
