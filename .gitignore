@@ -21,3 +21,11 @@ projects/
 
 # Excel files (exports and reports for clients)
 *.xlsx
+
+# fonts and brand files: licensed to the company, they live in the local brand folder
+# (export/brand.py), never in this public repository
+*.otf
+*.ttf
+*.woff
+*.woff2
+brand.json

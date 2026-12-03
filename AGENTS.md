@@ -31,7 +31,8 @@ Numbers in the JSON are plain floats/ints, `null` where a value is missing (neve
 ## Rules that matter
 
 1. **No client data in the repository.** Never commit `.SVL`, `.csv`, `.xlsx`, `.pdf`, photos or
-   project files (`projects/`); `.gitignore` covers them. Examples and docs use fabricated numbers
+   project files (`projects/`); `.gitignore` covers them. Fonts, logos and `brand.json` (the
+   house style, `export/brand.py`) stay in the local brand folder, never in the repository. Examples and docs use fabricated numbers
    (`calc/examples.py`). Reports and JSON show file *names* only, never folder paths.
 2. **The ISO 717 tables in `calc/iso717.py` were checked against the standards by the project
    owner. Do not change reference curves, adaptation spectra or the 32.0 dB rule.** The C_I sum

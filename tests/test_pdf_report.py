@@ -45,6 +45,18 @@ def build(p, tmp_path, options=None, hidden=(), name="r.pdf"):
     return out, *read(out)
 
 
+def front(pages) -> str:
+    """The text of the first two pages: the overview, notes and equipment may run onto page 2
+    (the title band of the first page takes room), and a test should not depend on where."""
+    return " ".join(pages[:2])
+
+
+def measurement_pages(pages) -> list[str]:
+    """The pages of one measurement each ('Luchtgeluid A naar B ...'), not the curve sections
+    ('Luchtgeluid: DnT per band')."""
+    return [p for p in pages if p.startswith(("Luchtgeluid ", "Contactgeluid "))]
+
+
 @needs_samples
 def test_report_structure_and_content(tmp_path):
     out, reader, pages = build(project(), tmp_path)
@@ -107,7 +119,9 @@ def test_problem_measurements_are_reported_not_fatal(tmp_path):
     p.rt_kind = "t30"
     _, _, pages = build(p, tmp_path)
     assert "bestand niet gevonden: missing.SVL" in pages[0]
-    assert len(pages) == 6                                   # the failed one has no own page
+    _, _, without = build(project(), tmp_path, name="without.pdf")
+    assert [m[:30] for m in measurement_pages(pages)] == \
+        [m[:30] for m in measurement_pages(without)]               # the failed one: no page
     p2 = project()
     p2.rt_kind = "edt"                                       # no rating possible
     _, _, pages2 = build(p2, tmp_path, name="edt.pdf")
@@ -278,7 +292,7 @@ def test_several_files_per_role_are_listed_each_with_its_time(tmp_path):
     p = project()
     p.airborne[0].receiver_files = [f("luchtgeluid_ontvangst_L2.SVL"), f("contactgeluid_L4.SVL")]
     _, _, pages = build(p, tmp_path, ReportOptions(date=DATE, measurement_files=True))
-    page = pages[4]
+    page, = [m for m in measurement_pages(pages) if m.startswith("Luchtgeluid")]
     assert "luchtgeluid_ontvangst_L2.SVL (22/09/2026 12:16)" in page and "contactgeluid_L4.SVL (22/09/2026 12:19)" in page
 
 
@@ -306,7 +320,7 @@ def test_equipment_section_lists_the_instruments_and_what_they_measured(tmp_path
     p = project()
     p.report.equipment = "Calibrator type 4231\nTapping machine Norsonic"
     _, _, pages = build(p, tmp_path)
-    first = pages[0]
+    first = front(pages)
     assert "Apparatuur" in first and "Instrument Serienummer Gebruikt voor" in first
     # luchtgeluid_bron_L2 is from the instrument with serial 99942 (source room); luchtgeluid_ontvangst_L2/contactgeluid_L4/ontvangstruimte_BG_L20/ontvangstruimte_RT_L11 from 156226
     assert "SV 977D 99942 geluiddrukniveaus bronruimte" in first
@@ -470,7 +484,7 @@ def test_without_requirements_nothing_about_them_is_left(tmp_path):
                  "\u2264", "Niet conclusief", "Eisen getoetst"):
         assert word not in joined_off, word
     assert "A \u2192 B (wall)" in off[0] and "54" in off[0]                # the results remain
-    assert len(off) == len(on)                                             # same pages
+    assert measurement_pages(off) and         [m[:30] for m in measurement_pages(off)] == [m[:30] for m in measurement_pages(on)]
 
 
 @needs_samples
@@ -520,18 +534,18 @@ def test_sections_can_be_switched_off_one_by_one(tmp_path):
     p = project()
     p.report.equipment = "Calibrator type 4231"
     _, _, full = build(p, tmp_path, name="f.pdf")
-    first = full[0]
+    first = front(full)
     assert "2 metingen (1 luchtgeluid, 1 contactgeluid)" in first and "Opmerkingen" in first
     assert "Apparatuur" in first and "Toelichting" in first
     for key, gone in (("summary", "2 metingen (1 luchtgeluid"), ("remarks", "Furnished."),
                       ("equipment", "Apparatuur"), ("notes", "Toelichting")):
         _, _, pages = build(p, tmp_path, ReportOptions(**{key: False}, date=DATE),
                             name=f"{key}.pdf")
-        assert gone not in pages[0], key
+        assert gone not in front(pages), key
         for other, still in (("summary", "2 metingen (1 luchtgeluid"), ("remarks", "Furnished."),
                              ("equipment", "Apparatuur"), ("notes", "Toelichting")):
             if other != key:
-                assert still in pages[0], (key, other)
+                assert still in front(pages), (key, other)
 
 
 @needs_samples

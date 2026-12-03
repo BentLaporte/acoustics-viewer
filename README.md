@@ -117,6 +117,22 @@ left anywhere in the report. A term that a requirement is checked against (basis
 stays visible while requirements are on. To add a switch, see the top of
 `export/report_options.py`.
 
+**House style.** The report uses a dark (#171717) and yellow (#FFBA00) house style: a title band
+on the first page and a footer strip on every page. The company name, the logo and the fonts
+are not in this repository; they come from a local *brand folder* (`REPORT_BRAND_DIR`, default
+`~/.acoustics-viewer/brand`) with a `brand.json`:
+
+```json
+{"name": "Company", "logo_on_dark": "logo-white.png", "logo_on_light": "logo-dark.png",
+ "fonts": {"regular": "fonts/X-Regular.ttf", "bold": "fonts/X-Bold.ttf",
+           "italic": "fonts/X-Italic.ttf", "bold_italic": "fonts/X-BoldItalic.ttf"}}
+```
+
+reportlab only embeds TrueType fonts; convert `.otf` fonts once (only if their licence allows
+it) with `python -m export.brand convert FONT_DIR [BRAND_DIR]`, which also writes the `fonts`
+part of `brand.json`. Without a brand folder the report has the same layout with DejaVu and
+no logo or company name.
+
 ## Instruments
 
 Level files and reverberation time files of both the **SV 977D** and the **SV 977C** are read

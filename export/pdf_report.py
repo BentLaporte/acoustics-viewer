@@ -3,8 +3,11 @@
 The report is in Dutch; every fixed text comes from `report_text.py`. What it contains is set by
 `ReportOptions` (see `report_options.py`: one switch per part of the content).
 
-Built with reportlab (layout) and matplotlib (charts). The fonts are the DejaVu fonts that ship
-with matplotlib, so characters like the arrow, >=, <= and the minus sign always work.
+Built with reportlab (layout) and matplotlib (charts). The look is the house style: dark
+#171717 with the yellow accent #FFBA00, a dark band with the title on the first page and a dark
+footer strip on every page. The company name, the logo and the fonts come from the local brand
+folder (`brand.py`; never in this repository). Without one the report uses the DejaVu fonts that
+ship with matplotlib; with one, a character its font lacks (the arrow) is still set in DejaVu.
 Nothing in here depends on the GUI.
 """
 from __future__ import annotations
@@ -25,7 +28,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import (BaseDocTemplate, Flowable, Frame, Image, KeepTogether,
-                                PageBreak, PageTemplate, Paragraph, Spacer, Table, TableStyle)
+                                PageBreak, PageTemplate, Spacer, Table, TableStyle)
+from reportlab.platypus import Paragraph as _Paragraph
 
 from calc.building import (AIRBORNE_BASES, FACADE_SHORT, IMPACT_BASES, INSTALLATION_QUANTITIES,
                            INTEGRATED_NOTE, Evaluated, Project, equipment_used, natural_key)
@@ -36,6 +40,7 @@ from svl.parser import SvlError, read_svl
 
 from . import charts
 from . import report_text as T
+from .brand import STYLES, Brand, load_brand
 from .photos import PreparedPhoto, prepare_photo
 from .report_options import ReportOptions
 from .report_text import date_text as _date_text
@@ -44,14 +49,19 @@ from .report_text import number as num
 PAGE = A4
 MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM = 18 * mm, 16 * mm, 18 * mm    # footer line at 15 mm
 FRAME_W = PAGE[0] - 2 * MARGIN_X                       # 174 mm
-FONT, FONT_B = "DejaVu", "DejaVu-Bold"
+FONT, FONT_B = "DejaVu", "DejaVu-Bold"            # the brand's fonts when it has them
+# house style colours: ink, accent (titles on dark, the company name), greys for support
+INK, ACCENT, GREY, RULE, LIGHT = "#171717", "#FFBA00", "#555555", "#BDBDBD", "#E8E8E8"
+FIRST_BAND_H = 38 * mm             # the dark band on the first page (title, project, logo)
+FOOTER_BAND_H = 13 * mm            # the dark strip at the bottom of every page
+LOGO_H = 18 * mm                   # in the band: 10 mm free above and below (house style: >= 1 cm)
 # 'tolerance' (complies only within the NBN tolerance) is a paler, more olive green than a clean pass
 CHECK_BG = {"complies": "#d5f5e3", "tolerance": "#eef6d5", "fails": "#f5b7b1",
             "inconclusive": "#fdebd0", "no_result": "#eaecee", "none": None}
 CHECK_FG = {"complies": "#1e8449", "tolerance": "#6b8e23", "fails": "#c0392b",
             "inconclusive": "#b9770e"}
 LIMIT_BG = "#fdebd0"
-HEAD_BG = "#2c3e50"
+HEAD_BG = INK
 BARS_PER_CHART = 10
 ROLE_TEXT = T.ROLE_TEXT
 
@@ -60,18 +70,75 @@ __all__ = ["ReportOptions", "build_pdf_report", "default_report_name", "when_tex
 _fonts_ready = False
 
 
-def _register_fonts() -> None:
-    global _fonts_ready
-    if _fonts_ready:
+# reportlab keeps the first font registered under a name: every set of brand font files gets
+# its own family name (Brand1, Brand2, ...), so a changed brand folder is never ignored
+_brand_families: dict[tuple, str] = {}
+
+
+def _register_fonts(brand: Brand | None = None) -> None:
+    """Register DejaVu (always: the fallback); with a brand, choose the report font.
+
+    Without a brand argument the current choice stays (styles() calls this). A brand with all
+    four styles makes FONT / FONT_B its fonts, registered as one family so that <b> and <i> in
+    a paragraph find the bold and italic files; a brand without fonts means DejaVu."""
+    global _fonts_ready, FONT, FONT_B
+    if not _fonts_ready:
+        folder = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+        for name, file in (("DejaVu", "DejaVuSans.ttf"), ("DejaVu-Bold", "DejaVuSans-Bold.ttf"),
+                           ("DejaVu-Oblique", "DejaVuSans-Oblique.ttf"),
+                           ("DejaVu-BoldOblique", "DejaVuSans-BoldOblique.ttf")):
+            pdfmetrics.registerFont(TTFont(name, str(folder / file)))
+        pdfmetrics.registerFontFamily("DejaVu", normal="DejaVu", bold="DejaVu-Bold",
+                                      italic="DejaVu-Oblique", boldItalic="DejaVu-BoldOblique")
+        _fonts_ready = True
+    if brand is None:
         return
-    folder = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
-    for name, file in (("DejaVu", "DejaVuSans.ttf"), ("DejaVu-Bold", "DejaVuSans-Bold.ttf"),
-                       ("DejaVu-Oblique", "DejaVuSans-Oblique.ttf"),
-                       ("DejaVu-BoldOblique", "DejaVuSans-BoldOblique.ttf")):
-        pdfmetrics.registerFont(TTFont(name, str(folder / file)))
-    pdfmetrics.registerFontFamily("DejaVu", normal="DejaVu", bold="DejaVu-Bold",
-                                  italic="DejaVu-Oblique", boldItalic="DejaVu-BoldOblique")
-    _fonts_ready = True
+    if brand.has_fonts:
+        key = tuple(str(brand.fonts[s]) for s in STYLES)
+        family = _brand_families.get(key)
+        if family is None:
+            family = f"Brand{len(_brand_families) + 1}"
+            names = dict(zip(STYLES, (family, family + "-Bold", family + "-Italic",
+                                      family + "-BoldItalic")))
+            for style, name in names.items():
+                pdfmetrics.registerFont(TTFont(name, str(brand.fonts[style])))
+            pdfmetrics.registerFontFamily(family, normal=names["regular"], bold=names["bold"],
+                                          italic=names["italic"],
+                                          boldItalic=names["bold_italic"])
+            _brand_families[key] = family
+        FONT, FONT_B = family, family + "-Bold"
+    else:
+        FONT, FONT_B = "DejaVu", "DejaVu-Bold"
+
+
+def _has_glyph(font: str, char: str) -> bool:
+    return ord(char) in pdfmetrics.getFont(font).face.charToGlyph
+
+
+def with_fallback(text: str) -> str:
+    """Paragraph markup with every character the report font lacks set in DejaVu.
+
+    reportlab does not fall back to another font by itself: a missing character prints as an
+    empty box. TT Norms, for one, has no arrow. Only non-ASCII characters are checked, so the
+    markup itself (tags are ASCII) is never touched."""
+    if FONT == "DejaVu" or text.isascii():
+        return text
+    return "".join(c if c.isascii() or _has_glyph(FONT, c) else f'<font name="DejaVu">{c}</font>'
+                   for c in text)
+
+
+def font_for(text: str, font: str | None = None) -> str:
+    """The font to draw a plain string with on the canvas: the report font, or DejaVu when
+    it lacks one of the characters (the canvas cannot mix fonts in one string)."""
+    font = font or FONT
+    return font if all(c.isascii() or _has_glyph(font, c) for c in text) else "DejaVu"
+
+
+class Paragraph(_Paragraph):
+    """reportlab's Paragraph, with the characters the report font lacks set in DejaVu."""
+
+    def __init__(self, text, style=None, *args, **kwargs):
+        super().__init__(with_fallback(text), style, *args, **kwargs)
 
 
 # ----------------------------------------------------------------------------- text helpers
@@ -113,16 +180,16 @@ def styles() -> dict:
 
     def s(name, **kw):
         kw.setdefault("fontName", FONT)
-        kw.setdefault("textColor", rl.HexColor("#1b2631"))
+        kw.setdefault("textColor", rl.HexColor(INK))
         return ParagraphStyle(name, **kw)
 
     return {
         "title": s("title", fontName=FONT_B, fontSize=20, leading=24, spaceAfter=2),
-        "subtitle": s("subtitle", fontSize=12.5, leading=16, textColor=rl.HexColor("#566573")),
+        "subtitle": s("subtitle", fontSize=12.5, leading=16, textColor=rl.HexColor(GREY)),
         "h1": s("h1", fontName=FONT_B, fontSize=12.5, leading=16, spaceBefore=10, spaceAfter=5),
         "h2": s("h2", fontName=FONT_B, fontSize=10, leading=13, spaceBefore=6, spaceAfter=3),
         "body": s("body", fontSize=8.5, leading=11.5),
-        "small": s("small", fontSize=7.3, leading=9.6, textColor=rl.HexColor("#424949")),
+        "small": s("small", fontSize=7.3, leading=9.6, textColor=rl.HexColor(GREY)),
         "cell": s("cell", fontSize=7.6, leading=9.6),
         "cellc": s("cellc", fontSize=7.6, leading=9.6, alignment=1),
         "cellbox": s("cellbox", fontSize=7.6, leading=9.6, alignment=1, spaceAfter=3),
@@ -142,7 +209,7 @@ def styles() -> dict:
 def _table(rows, widths_mm, st: dict, repeat: int = 1, extra=()) -> Table:
     t = Table(rows, colWidths=[w * mm for w in widths_mm], repeatRows=repeat)
     style = [("BACKGROUND", (0, 0), (-1, repeat - 1), rl.HexColor(HEAD_BG)),
-             ("GRID", (0, 0), (-1, -1), 0.3, rl.HexColor("#b2babb")),
+             ("GRID", (0, 0), (-1, -1), 0.3, rl.HexColor(RULE)),
              ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
              ("TOPPADDING", (0, 0), (-1, -1), 2.2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
              ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3)]
@@ -209,7 +276,10 @@ def notes_shown(ev: Evaluated, options: ReportOptions) -> list[str]:
 
 
 # ----------------------------------------------------------------------------- page furniture
-def _canvas_maker(left: str, right: str):
+def _canvas_maker(left: str, right: str, company: str = ""):
+    """A canvas that draws the footer strip once the number of pages is known: the project
+    name (left), page and date, and the company name in the accent colour (right)."""
+
     class NumberedCanvas(canvas.Canvas):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
@@ -228,19 +298,31 @@ def _canvas_maker(left: str, right: str):
             super().save()
 
         def _footer(self, total):
-            y = 11 * mm
-            self.setStrokeColor(rl.HexColor("#b2babb"))
-            self.setLineWidth(0.4)
-            self.line(MARGIN_X, y + 4 * mm, PAGE[0] - MARGIN_X, y + 4 * mm)
-            self.setFont(FONT, FOOTER_SIZE)
-            self.setFillColor(rl.HexColor("#566573"))
+            self.saveState()
+            self.setFillColor(rl.HexColor(INK))
+            self.rect(0, 0, PAGE[0], FOOTER_BAND_H, stroke=0, fill=1)
             # page number and date share the right side, so a long project name (left) never
             # runs into them; the name gets the rest of the width, on at most two lines
             page_date = f"{T.PAGE_OF.format(page=self._pageNumber, total=total)}   |   {right}"
-            self.drawRightString(PAGE[0] - MARGIN_X, y, page_date)
+            x = PAGE[0] - MARGIN_X
             room = FRAME_W - pdfmetrics.stringWidth(page_date, FONT, FOOTER_SIZE) - 8 * mm
-            for i, line in enumerate(footer_lines(left, room)):
+            lines = footer_lines(left, room)
+            y = 7.2 * mm if len(lines) > 1 else 5.6 * mm          # one line: in the middle
+            if company:                                    # the company name, bold, in yellow
+                font = font_for(company, FONT_B)
+                self.setFont(font, FOOTER_SIZE + 1.3)
+                self.setFillColor(rl.HexColor(ACCENT))
+                self.drawRightString(x, y, company)
+                x -= pdfmetrics.stringWidth(company, font, FOOTER_SIZE + 1.3) + 5 * mm
+                room -= pdfmetrics.stringWidth(company, font, FOOTER_SIZE + 1.3) + 5 * mm
+                lines = footer_lines(left, room)
+            self.setFillColor(rl.HexColor(LIGHT))
+            self.setFont(FONT, FOOTER_SIZE)
+            self.drawRightString(x, y, page_date)
+            for i, line in enumerate(lines):
+                self.setFont(font_for(line), FOOTER_SIZE)
                 self.drawString(MARGIN_X, y - i * 3 * mm, line)
+            self.restoreState()
 
     return NumberedCanvas
 
@@ -248,16 +330,50 @@ def _canvas_maker(left: str, right: str):
 FOOTER_SIZE = 7.2
 
 
-def footer_lines(text: str, width: float, max_lines: int = 2) -> list[str]:
-    """The project name for the footer: wrapped to the width (points), at most max_lines lines;
-    only a name that still does not fit ends in an ellipsis."""
-    lines = simpleSplit(text, FONT, FOOTER_SIZE, width) or [""]
+def footer_lines(text: str, width: float, max_lines: int = 2,
+                 size: float = FOOTER_SIZE) -> list[str]:
+    """The project name for the footer (or the title band): wrapped to the width (points), at
+    most max_lines lines; only a name that still does not fit ends in an ellipsis."""
+    font = font_for(text)
+    lines = simpleSplit(text, font, size, width) or [""]
     if len(lines) <= max_lines:
         return lines
     last = " ".join(lines[max_lines - 1:])
-    while last and pdfmetrics.stringWidth(last + "\u2026", FONT, FOOTER_SIZE) > width:
+    while last and pdfmetrics.stringWidth(last + "\u2026", font, size) > width:
         last = last[:-1]
     return lines[:max_lines - 1] + [last.rstrip() + "\u2026"]
+
+
+TITLE_SIZE, PROJECT_SIZE = 26, 12.5
+
+
+def _title_band(project_name: str, logo: Path | None):
+    """Draws the dark band of the first page: the report title in yellow, the project name in
+    white under it and the white logo on the right. A page callback, so it is drawn before the
+    page content (the title is then also the first text of the page)."""
+
+    def draw(c, doc):
+        c.saveState()
+        top = PAGE[1]
+        c.setFillColor(rl.HexColor(INK))
+        c.rect(0, top - FIRST_BAND_H, PAGE[0], FIRST_BAND_H, stroke=0, fill=1)
+        room = FRAME_W
+        if logo:
+            w, h = ImageReader(str(logo)).getSize()
+            width = LOGO_H * w / h
+            c.drawImage(str(logo), PAGE[0] - MARGIN_X - width, top - FIRST_BAND_H + 10 * mm,
+                        width, LOGO_H, mask="auto")
+            room -= width + 8 * mm
+        c.setFillColor(rl.HexColor(ACCENT))
+        c.setFont(font_for(T.TITLE), TITLE_SIZE)
+        c.drawString(MARGIN_X, top - 17 * mm, T.TITLE)
+        c.setFillColor(rl.white)
+        for i, line in enumerate(footer_lines(project_name, room, 2, PROJECT_SIZE)):
+            c.setFont(font_for(line), PROJECT_SIZE)
+            c.drawString(MARGIN_X, top - 25.5 * mm - i * 5.5 * mm, line)
+        c.restoreState()
+
+    return draw
 
 
 # ----------------------------------------------------------------------------- content blocks
@@ -396,8 +512,7 @@ def method_lines(evs: list, options: ReportOptions, standard: str = "1") -> list
 def _title_block(project: Project, evs: list, date: dt.date, options: ReportOptions,
                  st: dict) -> list:
     info = project.report
-    story = [Paragraph(T.TITLE, st["title"]),
-             Paragraph(txt(project.name), st["subtitle"]), Spacer(1, 5 * mm)]
+    story = []                       # the title and the project name are in the band
     facts = []
     if info.client:
         facts.append((T.FACT_CLIENT, txt(info.client)))
@@ -449,7 +564,7 @@ def _title_block(project: Project, evs: list, date: dt.date, options: ReportOpti
     rows = [[Paragraph(f"<b>{k}</b>", st["body"]), Paragraph(v, st["body"])] for k, v in facts]
     t = Table(rows, colWidths=[52 * mm, FRAME_W - 52 * mm])
     t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
-                           ("LINEBELOW", (0, 0), (-1, -1), 0.3, rl.HexColor("#d5d8dc")),
+                           ("LINEBELOW", (0, 0), (-1, -1), 0.3, rl.HexColor(LIGHT)),
                            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
                            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
                            ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
@@ -892,7 +1007,7 @@ def _result_box(ev: Evaluated, color: str, left: list, options: ReportOptions, s
     chk = ev.check
     show_check = options.requirements and chk.status != "none"
     style = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-             ("BOX", (0, 0), (-1, -1), 0.6, rl.HexColor("#b2babb")),
+             ("BOX", (0, 0), (-1, -1), 0.6, rl.HexColor(RULE)),
              ("LINEBEFORE", (0, 0), (0, -1), 4, rl.HexColor(color)),
              ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]
     if show_check:
@@ -1088,15 +1203,22 @@ REPORT_KINDS = ("airborne", "impact", "installation", "facade")
 
 
 def build_pdf_report(project: Project, evaluated: list, path, options: ReportOptions | None = None,
-                     hidden=()) -> Path:
+                     hidden=(), brand: Brand | None = None) -> Path:
     """Write the PDF report of the building to `path` and return the path.
 
     evaluated: result of calc.building.evaluate_project(project) (all measurements, in order).
     options: what the report contains (default: everything).
     hidden: set of (kind, name) of measurements to leave out, e.g. those unticked in the viewer.
+    brand: company name, logo and fonts (default: the local brand folder, brand.load_brand()).
     """
-    _register_fonts()
-    options = options or ReportOptions()
+    brand = load_brand() if brand is None else brand
+    _register_fonts(brand)
+    with charts.brand_fonts(brand):          # the charts in the same font as the text
+        return _build(project, evaluated, Path(path), options or ReportOptions(), hidden, brand)
+
+
+def _build(project: Project, evaluated: list, path: Path, options: ReportOptions, hidden,
+           brand: Brand) -> Path:
     date = options.date or dt.date.today()
     st = styles()
     cache = PhotoCache()
@@ -1152,13 +1274,19 @@ def build_pdf_report(project: Project, evaluated: list, path, options: ReportOpt
                     terms = shown_terms(options, project, evs, e.kind)
                     story += _detail_page(e, colors[id(e)], project, options, terms, st, photos)
 
-    path = Path(path)
     doc = BaseDocTemplate(str(path), pagesize=PAGE,
                           title=T.DOC_TITLE.format(name=project.name),
                           author=project.report.author or "", subject=T.DOC_SUBJECT)
     # no frame padding: tables, pictures and text all start exactly at the margin
+    pad = dict(leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
     frame = Frame(MARGIN_X, MARGIN_BOTTOM, FRAME_W, PAGE[1] - MARGIN_TOP - MARGIN_BOTTOM,
-                  leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0, id="main")
-    doc.addPageTemplates([PageTemplate(id="main", frames=[frame])])
-    doc.build(story, canvasmaker=_canvas_maker(project.name, _date_text(date)))
+                  id="main", **pad)
+    # the first page starts under the title band, the next ones use the 'main' template
+    first_h = PAGE[1] - FIRST_BAND_H - 5 * mm - MARGIN_BOTTOM
+    first = Frame(MARGIN_X, MARGIN_BOTTOM, FRAME_W, first_h, id="first", **pad)
+    doc.addPageTemplates([
+        PageTemplate(id="first", frames=[first], autoNextPageTemplate="main",
+                     onPage=_title_band(project.name, brand.logo_on_dark)),
+        PageTemplate(id="main", frames=[frame])])
+    doc.build(story, canvasmaker=_canvas_maker(project.name, _date_text(date), brand.name))
     return path

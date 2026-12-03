@@ -11,8 +11,11 @@ on paper is the scale of the standard.
 from __future__ import annotations
 
 import io
+from contextlib import contextmanager
 
+import matplotlib
 import numpy as np
+from matplotlib import font_manager
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.ticker import FixedLocator, FuncFormatter
@@ -38,6 +41,28 @@ SIDE_X_MM = LEFT_MM + PLOT_W_MM + GAP_MM    # the column right of the plot: lege
 SIDE_W_MM = FIG_W_MM - SIDE_X_MM
 # octave centre frequencies are labelled, every one-third octave band gets a tick
 OCTAVE_TICKS = {1: "125", 4: "250", 7: "500", 10: "1000", 13: "2000"}
+
+
+_added_fonts: set[str] = set()
+
+
+@contextmanager
+def brand_fonts(brand):
+    """Draw the charts in the brand's font (export.brand.Brand) while inside the block.
+
+    matplotlib reads font files itself: they are added to its font list once, and the family
+    is put first in font.family with DejaVu Sans after it, so a character the brand font lacks
+    still comes from DejaVu. Without brand fonts nothing changes."""
+    if not brand.has_fonts:
+        yield
+        return
+    for path in brand.fonts.values():
+        if str(path) not in _added_fonts:
+            font_manager.fontManager.addfont(str(path))
+            _added_fonts.add(str(path))
+    family = font_manager.FontProperties(fname=str(brand.fonts["regular"])).get_name()
+    with matplotlib.rc_context({"font.family": [family, "DejaVu Sans"]}):
+        yield
 
 
 def shorten(text: str, n: int) -> str:

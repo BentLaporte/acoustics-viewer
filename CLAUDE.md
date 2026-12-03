@@ -92,6 +92,16 @@ From Git Bash use forward slashes (`.venv/Scripts/python -m gui`). Or activate f
   result box); axis ends on 5 dB, grid every 10 dB; ISO scale kept. Band table + caption are
   one KeepTogether. Checked on KPW (33 -> 26 pages, all on one page) and Centrimo (one bare
   floor with a 65 dB span still needs two pages: the table moves whole).
+* House style of the report (Bent, 3 Dec 2026, option B): colours #171717 / #FFBA00 with greys
+  #555555 / #BDBDBD / #E8E8E8 in `pdf_report.py` (verdict colours unchanged: they carry
+  meaning); title band with yellow title, white project name and white logo on page 1; dark
+  footer strip with "SonIQ" in yellow on every page; no logo on later pages (it would be
+  < 2 cm). Name, logos and TT Norms come from the local brand folder
+  (`~/.acoustics-viewer/brand`, `export/brand.py`), never the public repo. TT Norms .otf was
+  converted to .ttf with `python -m export.brand convert` (the licence allows it, Bent); the
+  converter removes TT Norms' Apple `morx` table, whose st / ct joins matplotlib 3.11 drew in
+  chart titles. TT Norms has no arrow: missing characters are set in DejaVu (`with_fallback`).
+  Tests never use the local brand folder (`tests/conftest.py`).
 * Dutch wording lives only in `export/report_text.py`. Bent's terms: hamerklopmachine (tapping
   machine), bronruimte (source room, also for impact), ontvangstruimte (receiving room, also for
   impact), tertsband, achtergrondgeluiddrukniveau, geluiddrukniveaus.
@@ -116,7 +126,7 @@ viewer (dialog with level history: drag the time window; third overview section,
 empty) and report (section, page per measurement, switch `integrated_method_note`). The report
 title is now "Geluidsmetingen" (Bent's choice). Development moved from Cowork (Linux) to Claude
 Code on Windows; tests must pass on both, so compare paths as `Path` objects, not strings.
-Last test run (3 Dec 2026, Windows, `.venv` Python 3.13): 346 passed, 1 skipped.
+Last test run (3 Dec 2026, Windows, `.venv` Python 3.13): 354 passed, 1 skipped.
 Bent has the texts of NBN S 01-400-1:2022, NBN S 01-400-3:2026, the NBN S 01-400-2 draft (2012)
 and ISO 12999-1/-2:2020. Open from NBN S 01-400-1 8.2 (not done, needs Bent): installation noise
 may be background-corrected when it fails (max -2.2 dB, then an upper limit) and gets +5 dB for
