@@ -98,7 +98,7 @@ viewer (dialog with level history: drag the time window; third overview section,
 empty) and report (section, page per measurement, switch `integrated_method_note`). The report
 title is now "Geluidsmetingen" (Bent's choice). Development moved from Cowork (Linux) to Claude
 Code on Windows; tests must pass on both, so compare paths as `Path` objects, not strings.
-Last test run (3 Dec 2026, Windows, `.venv` Python 3.13): 320 passed, 1 skipped.
+Last test run (3 Dec 2026, Windows, `.venv` Python 3.13): 328 passed, 1 skipped.
 Bent has the texts of NBN S 01-400-1:2022, NBN S 01-400-3:2026, the NBN S 01-400-2 draft (2012)
 and ISO 12999-1/-2:2020. Open from NBN S 01-400-1 8.2 (not done, needs Bent): installation noise
 may be background-corrected when it fails (max -2.2 dB, then an upper limit) and gets +5 dB for
@@ -159,7 +159,10 @@ Open items, in rough order:
    Building project: `FacadeSituation` (receiver room, outdoor/receiver files, `facade` label =
    not a room, `basis` per measurement, default wctr: our choice, street and gallery façades in
    one building), key `"facade"` in the project file (schema 2), last in KINDS order; uses the
-   room's RT files when there, else T0; NBN tolerance 3 / 5 dB. Viewer and PDF only guard
-   against façades (PDF leaves them out, CLI warns; viewer cannot edit them, no section yet).
+   room's RT files when there, else T0; NBN tolerance 3 / 5 dB. Viewer: "Add façade..."
+   (`FacadeDialog`: façade label, receiving room, comment, basis, requirement, outdoor and
+   receiver files), fourth overview section (hidden when empty; "Compared" column with the NBN
+   short names D_Atr / D2m,A, `FACADE_SHORT`), tab "Façade: D2m,nT per band" only when there are
+   façades, Set requirement has a façade row. The PDF still leaves façades out (CLI warns).
    Uncertainty for façades: None until Bent gives the ISO 12999-1 value for D2m,nT,w (+ Ctr).
-   Next: viewer (overview section, chart, dialog), report (issue #1 plan steps 5-6).
+   Next: report (issue #1 plan step 6); Bent to look at the viewer (screenshots were offscreen).

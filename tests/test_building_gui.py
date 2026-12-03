@@ -422,7 +422,7 @@ def test_bulk_set_requirement(app, settings, tmp_path, monkeypatch):
         seen = None
         values_ = {}
 
-        def __init__(self, project, n_airborne, n_impact, n_installation=0, parent=None):
+        def __init__(self, project, n_airborne, n_impact, n_installation=0, n_facade=0, parent=None):
             FakeDialog.seen = (n_airborne, n_impact)
 
         def exec(self):

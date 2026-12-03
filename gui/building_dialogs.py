@@ -6,9 +6,9 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from calc.building import (AIRBORNE_BASES, IMPACT_BASES, INSTALLATION_QUANTITIES,
-                           AirborneSituation, ImpactSituation, Photo, Project, ReportInfo, Room,
-                           situation_name)
+from calc.building import (AIRBORNE_BASES, FACADE_BASES, IMPACT_BASES, INSTALLATION_QUANTITIES,
+                           AirborneSituation, FacadeSituation, ImpactSituation, Photo, Project,
+                           ReportInfo, Room, situation_name)
 
 from export.report_options import GROUPS, TOGGLES, ReportOptions
 
@@ -257,21 +257,23 @@ class RoomCombo(QtWidgets.QWidget):
 class RequirementSpin(QtWidgets.QWidget):
     """'DnT,w >= [ 54 ] dB' - 0 means: no requirement.
 
-    Installation noise: the quantity is chosen per measurement ('laeq' / 'lafmax', None = both
-    when several measurements get the same requirement); set_quantity() updates the label."""
+    Installation noise and façades: the quantity is chosen per measurement (installation
+    'laeq' / 'lafmax', façade 'wctr' / 'wc' / 'w'; None = several, when measurements with
+    different quantities get the same requirement); set_quantity() updates the label."""
 
     def __init__(self, project: Project, kind: str, value: int | None = None,
                  quantity: str | None = None):
         super().__init__()
+        self.kind = kind
         lay = QtWidgets.QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         if kind == "airborne":
-            text, sym = AIRBORNE_BASES[project.airborne_basis], "\u2265"
+            text = AIRBORNE_BASES[project.airborne_basis]
         elif kind == "impact":
-            text, sym = IMPACT_BASES[project.impact_basis], "\u2264"
+            text = IMPACT_BASES[project.impact_basis]
         else:
-            text, sym = self.quantity_text(quantity), "\u2264"
-        self.label = QtWidgets.QLabel(f"{text} {sym}")
+            text = self.quantity_text(quantity, kind)
+        self.label = QtWidgets.QLabel(f"{text} {self.symbol}")
         lay.addWidget(self.label)
         self.spin = QtWidgets.QSpinBox()
         self.spin.setRange(0, 120)
@@ -285,20 +287,25 @@ class RequirementSpin(QtWidgets.QWidget):
     def value(self) -> int | None:
         return self.spin.value() or None
 
+    @property
+    def symbol(self) -> str:
+        """At least for sound insulation (airborne, façade), at most for levels."""
+        return "\u2265" if self.kind in ("airborne", "facade") else "\u2264"
+
     @staticmethod
-    def quantity_text(quantity: str | None) -> str:
-        return INSTALLATION_QUANTITIES[quantity] if quantity else \
-            " / ".join(INSTALLATION_QUANTITIES.values())
+    def quantity_text(quantity: str | None, kind: str = "installation") -> str:
+        names = FACADE_BASES if kind == "facade" else INSTALLATION_QUANTITIES
+        return names[quantity] if quantity else " / ".join(names.values())
 
     def set_quantity(self, quantity: str):
-        self.label.setText(f"{self.quantity_text(quantity)} \u2264")
+        self.label.setText(f"{self.quantity_text(quantity, self.kind)} {self.symbol}")
 
 
 class RequirementsDialog(QtWidgets.QDialog):
     """Set the requirement of several measurements at once."""
 
     def __init__(self, project: Project, n_airborne: int, n_impact: int, n_installation: int = 0,
-                 parent=None):
+                 n_facade: int = 0, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Set requirement")
         self.setMinimumWidth(460)
@@ -307,11 +314,11 @@ class RequirementsDialog(QtWidgets.QDialog):
                                        "(0 = remove the requirement)."))
         self.rows = {}
         for kind, n in (("airborne", n_airborne), ("impact", n_impact),
-                        ("installation", n_installation)):
+                        ("installation", n_installation), ("facade", n_facade)):
             if not n:
                 continue
             row = QtWidgets.QHBoxLayout()
-            check = QtWidgets.QCheckBox(f"{n} {kind}:")
+            check = QtWidgets.QCheckBox(f"{n} {'façade' if kind == 'facade' else kind}:")
             check.setChecked(True)
             spin = RequirementSpin(project, kind)
             check.toggled.connect(spin.setEnabled)
@@ -436,6 +443,92 @@ class SituationDialog(QtWidgets.QDialog):
                                      self.requirement.value())
         return ImpactSituation(self.receiver.value(), self.f1.paths(), self.source.value(),
                                comment, self.requirement.value())
+
+
+class FacadeDialog(QtWidgets.QDialog):
+    """Add or edit a façade measurement (global loudspeaker method).
+
+    The name is generated: 'facade <façade> to <receiving room> (<comment>)'. The façade is a
+    free label (front, garden side...), not a room of the project.
+    """
+
+    def __init__(self, project: Project, settings, taken_names, situation=None, parent=None):
+        super().__init__(parent)
+        self.project, self.taken = project, set(taken_names)
+        self.setWindowTitle("Façade measurement")
+        self.setMinimumWidth(720)
+        lay = QtWidgets.QVBoxLayout(self)
+        form = QtWidgets.QFormLayout()
+        self.facade = QtWidgets.QLineEdit(situation.facade if situation else "")
+        self.facade.setPlaceholderText("optional, e.g. front, garden side, street side")
+        form.addRow("Façade:", self.facade)
+        self.receiver = RoomCombo(project, settings, "Receiving room")
+        form.addRow("Receiving room:", self.receiver)
+        self.comment = QtWidgets.QLineEdit(situation.comment if situation else "")
+        self.comment.setPlaceholderText("optional, e.g. window 2, vents closed")
+        form.addRow("Comment:", self.comment)
+        # what the requirement is checked against: per measurement, D_Atr by default (NBN)
+        self.basis = QtWidgets.QComboBox()
+        extra = {"wctr": " = D_Atr (NBN S 01-400)", "wc": " = D2m,A (shared gallery)"}
+        for key, text in FACADE_BASES.items():
+            self.basis.addItem(text + extra.get(key, ""), key)
+        self.basis.setCurrentIndex(self.basis.findData(situation.basis if situation else "wctr"))
+        form.addRow("Checked against:", self.basis)
+        self.requirement = RequirementSpin(project, "facade",
+                                           situation.requirement if situation else None,
+                                           quantity=self.basis.currentData())
+        self.basis.currentIndexChanged.connect(
+            lambda _: self.requirement.set_quantity(self.basis.currentData()))
+        form.addRow("Requirement:", self.requirement)
+        lay.addLayout(form)
+        self.preview = QtWidgets.QLabel()
+        self.preview.setStyleSheet("padding: 4px; background: #f4f6f7; border: 1px solid #d5d8dc;")
+        self.preview.setWordWrap(True)
+        lay.addWidget(self.preview)
+        self.f1 = FileRow("Outdoor levels L1,2m", settings)
+        self.f2 = FileRow("Receiving room levels", settings)
+        if situation:
+            self.f1.set_paths(situation.outdoor_files, notify=False)
+            self.f2.set_paths(situation.receiver_files, notify=False)
+            self.receiver.set_value(situation.receiver_room)
+        lay.addWidget(self.f1)
+        lay.addWidget(self.f2)
+        note = QtWidgets.QLabel(
+            "Background and reverberation time come from the receiving room (and the building). "
+            "Without reverberation time files in the room, T = T0 = 0.5 s is assumed: no "
+            "correction, the result is D2m (a remark says so). Several files per row are averaged.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #666666;")
+        lay.addWidget(note)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok |
+                                             QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+        self.receiver.combo.currentIndexChanged.connect(self.update_preview)
+        self.facade.textChanged.connect(self.update_preview)
+        self.comment.textChanged.connect(self.update_preview)
+        self.update_preview()
+
+    def name(self) -> str:
+        return situation_name("facade", self.facade.text().strip(), self.receiver.value(),
+                              self.comment.text())
+
+    def update_preview(self, *_):
+        self.preview.setText(f"Name: <b>{self.name()}</b>")
+
+    def accept(self):
+        if not self.receiver.value():
+            return _warn(self, "Choose the receiving room (create it with 'New room...').")
+        if self.name() in self.taken:
+            return _warn(self, f"There is already a measurement called '{self.name()}'.\n"
+                               "Name the façade or add a comment to tell them apart.")
+        super().accept()
+
+    def situation(self) -> FacadeSituation:
+        return FacadeSituation(self.receiver.value(), self.f1.paths(), self.f2.paths(),
+                               self.facade.text().strip(), self.comment.text().strip(),
+                               self.requirement.value(), self.basis.currentData())
 
 
 class ReportDialog(QtWidgets.QDialog):
