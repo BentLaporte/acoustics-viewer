@@ -239,7 +239,8 @@ class BuildingPage(QtWidgets.QWidget):
         # NBN S 01-400 in situ: a result may be 2 dB (installation 1 dB) worse than required
         self.nbn_tolerance = QtWidgets.QCheckBox("with NBN tolerance")
         self.nbn_tolerance.setToolTip(
-            "NBN S 01-400-1:2022 5.4, 6.4, 8.4, F.3: a measured result complies when it is at "
+            "NBN S 01-400-1:2022 5.4, 6.4, 8.4, F.3 (NBN S 01-400-3:2026 5.2, 6.2, 8.4, M.3: "
+            "the same numbers): a measured result complies when it is at "
             "most 2 dB worse than the requirement (installation noise 1 dB, façade 3 dB); 4 dB "
             "(3 dB, façade 5 dB) for receiving rooms under 25 m3 that are not bedrooms. Such "
             "results are shown as "
@@ -833,6 +834,9 @@ class BuildingPage(QtWidgets.QWidget):
         info = dlg.info()
         if info != self.project.report:
             self.project.report = info
+            self.mark_dirty()
+        if dlg.nbn_standard() != self.project.nbn_standard:   # the report reads it from here
+            self.project.nbn_standard = dlg.nbn_standard()
             self.mark_dirty()
         chosen = dlg.report_options().to_dict()               # remembered per project
         if chosen != ReportOptions.from_dict(self.project.report_options).to_dict():

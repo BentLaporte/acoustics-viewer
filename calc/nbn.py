@@ -18,6 +18,10 @@ implemented.
 from __future__ import annotations
 
 TOLERANCE_DB = {"airborne": 2, "impact": 2, "installation": 1, "facade": 3}
+# the Belgian standard a project follows: only the wording of the report changes (the clause
+# numbers it cites), the tolerances above are the same in both
+STANDARDS = {"1": "NBN S 01-400-1:2022", "3": "NBN S 01-400-3:2026"}
+DEFAULT_STANDARD = "1"
 SMALL_ROOM_M3 = 25.0
 SMALL_ROOM_EXTRA_DB = 2
 

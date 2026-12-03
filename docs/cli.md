@@ -80,7 +80,9 @@ is not conclusive or could not be calculated), `--pdf FILE`, `--no-measurement-p
 `--no-term-ctr`, `--no-term-ci`, `--no-summary`, `--no-remarks`, `--no-equipment`,
 `--no-notes` (each leaves that part out of the PDF; the choices saved in the project from the
 viewer apply first, a flag only switches a part off), `--measurement-files` (the list of files
-on each measurement page, off by default; `--no-dates` then leaves out their dates), `--date YYYY-MM-DD` (report date). The
+on each measurement page, off by default; `--no-dates` then leaves out their dates), `--date YYYY-MM-DD` (report date),
+`--nbn-standard 1|3` (the part of NBN S 01-400 the report cites, 1 = NBN S 01-400-1:2022,
+3 = NBN S 01-400-3:2026; default the project's choice, the project file is not changed). The
 PDF is in Dutch.
 
 `info SVL...`: `--format text|json`, `--output`.
@@ -174,6 +176,7 @@ energy-averaged over the files.
 | `schema_version`, `project`, `reverberation_time_used` | |
 | `airborne_basis`, `impact_basis` | the quantities requirements are checked against |
 | `nbn_tolerance` | true = requirements are checked with the NBN S 01-400 in-situ tolerance |
+| `nbn_standard` | the part the report cites: `"NBN S 01-400-1:2022"` or `"NBN S 01-400-3:2026"` (same tolerances) |
 | `summary` | counts: `complies`, `tolerance`, `fails`, `inconclusive`, `no_result`, `none` (no requirement), `errors` |
 | `equipment[]` | `{instrument, serial, used_for[]}` found in the files of all measurements |
 | `measurements[]` | measurement objects as above (airborne first, then impact, installation noise, façade). An installation measurement is an *installation object* with, in addition, `name`, `source_room` (where the installation is, may be empty), `receiver_room` and `comment`; its `remarks` are the short ones of the viewer |
@@ -183,7 +186,8 @@ The building CSV has one row per measurement; the last column, `quantity`, says 
 `source_or_tapping_room` holds the façade label. In the project file installation
 measurements are stored under `"installation"`, each level file with its time window
 (`{"file", "start_s", "end_s"}`, `end_s` null = to the end of the file). Rooms carry
-`volume_m3` (null = unknown) and `bedroom`; the project carries `nbn_tolerance` (missing = true).
+`volume_m3` (null = unknown) and `bedroom`; the project carries `nbn_tolerance` (missing = true)
+and `nbn_standard` (`"1"` or `"3"`; missing or anything else = `"1"`).
 Façade measurements are stored under `"facade"` (only when there are any): `receiver_room`,
 `facade` (a label such as `front`, not a room), `comment`, `requirement`, `basis` (`wctr`,
 `wc` or `w`, per measurement; default `wctr` = D_Atr), `outdoor_files`, `receiver_files`. They

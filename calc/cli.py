@@ -39,6 +39,7 @@ from .impact import compute_impact
 from .installation import (METHODS, QUANTITIES, Recording, check_requirement,
                            compute_installation)
 from .iso717 import BANDS
+from .nbn import STANDARDS
 from .results import SCHEMA_VERSION, _list, _num, evaluated_to_dict, installation_to_dict
 
 RT_KINDS = ["t30", "t20", "edt"]
@@ -161,6 +162,7 @@ def building_to_dict(project, evs) -> dict:
             "airborne_basis": AIRBORNE_BASES[project.airborne_basis],
             "impact_basis": IMPACT_BASES[project.impact_basis],
             "nbn_tolerance": project.nbn_tolerance,
+            "nbn_standard": STANDARDS[project.nbn_standard],
             "summary": _counts(evs),
             "equipment": [{"instrument": t, "serial": s, "used_for": list(roles)}
                           for t, s, roles in equipment_used(evs)],
@@ -400,6 +402,8 @@ def cmd_building(args) -> int:
         project = load_project(path)
     except (ValueError, KeyError, json.JSONDecodeError) as exc:
         raise CliError(f"{path.name} is not a readable building project: {exc}") from None
+    if args.nbn_standard:                    # for this run only; the project file is not changed
+        project.nbn_standard = args.nbn_standard
     evs = evaluate_project(project)
     if args.format == "json":
         text = json.dumps(building_to_dict(project, evs), indent=2, ensure_ascii=False, allow_nan=False)
@@ -534,6 +538,9 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--pdf", metavar="FILE", help="also write the PDF report")
     _report_flags(b)
     b.add_argument("--date", metavar="YYYY-MM-DD", help="PDF: report date (default today)")
+    b.add_argument("--nbn-standard", choices=sorted(STANDARDS),
+                   help="the part of NBN S 01-400 the report cites: 1 = " + STANDARDS["1"] +
+                        ", 3 = " + STANDARDS["3"] + " (default: the project's choice)")
 
     n = sub.add_parser("info", help="show what an SVL file contains")
     n.add_argument("files", nargs="+", metavar="SVL")

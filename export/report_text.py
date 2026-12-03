@@ -51,6 +51,22 @@ FACT_TEST_DATE = "Datum van de metingen"
 FACT_METHOD = "Meet- en beoordelingsmethode"
 PERIOD_TO = "tot en met"
 
+# The Belgian standard of the project (calc.nbn.STANDARDS): the texts below that cite it carry
+# {nbn} (with year), {nbn_short} (without), {clauses} (the tolerance clauses) and {annex} (the
+# façade tolerance); nbn_text() fills them in. The tolerances are the same in both parts.
+NBN = {
+    "1": {"nbn": "NBN S 01-400-1:2022", "nbn_short": "NBN S 01-400-1",
+          "clauses": "5.4, 6.4 en 8.4", "annex": "bijlage F.3"},
+    "3": {"nbn": "NBN S 01-400-3:2026", "nbn_short": "NBN S 01-400-3",
+          "clauses": "5.2, 6.2 en 8.4", "annex": "bijlage M.3"},
+}
+
+
+def nbn_text(text: str, standard: str = "1") -> str:
+    """A text with the fields of the project's Belgian standard filled in."""
+    return text.format(**NBN[standard])
+
+
 # The standards that were followed: the test report shall name them (ISO 16283-1/-2 clause 14,
 # ISO 717 5.1 / 4.4, ISO 10052 clause 8), state that the result comes from a field measurement
 # (engineering or survey method) and from one-third-octave band values (ISO 717-1 5.3, 717-2 4.4).
@@ -61,7 +77,7 @@ METHOD = {
               "(ingenieursmethode), beoordeling volgens ISO 717-2:2020, berekend uit "
               "tertsbandwaarden",
     "installation": "installatiegeluid: veldmeting volgens ISO 10052:2021 (controlemethode), "
-                    "beoordeling volgens NBN S 01-400-1:2022",
+                    "beoordeling volgens {nbn}",
     # ISO 16283-3 is not available to us: the method is described, the standard is not claimed
     "facade": "gevelgeluidisolatie: veldmeting met een luidspreker als geluidbron (globale "
               "methode, buitengeluiddrukniveau 2 m voor de gevel), beoordeling volgens "
@@ -73,7 +89,7 @@ METHOD_FACADE_T0 = "; nagalmtijd niet gemeten, T = T0 = 0,5 s aangenomen (zie to
 METHOD_INSTALLATION_DEVIATION = "; afwijking: ge\u00efntegreerde methode (zie toelichting)"
 # ... or, when that remark is switched off, the standard is not claimed as the measurement method
 METHOD_INSTALLATION_FORMULAS = ("installatiegeluid: berekend met de formules van ISO 10052:2021, "
-                                "beoordeling volgens NBN S 01-400-1:2022")
+                                "beoordeling volgens {nbn}")
 LIMIT_PREFIX = {"airborne": "\u2265", "impact": "\u2264",   # limit value: DnT >= ..., L'nT <= ...
                 "facade": "\u2265"}
 DETAIL_EVALUATION = {
@@ -95,11 +111,11 @@ NOTE_UNCERTAINTY = (
 NOTE_UNCERTAINTY_CHECK = ("De toetsing aan de eis gebeurt op de gemeten waarde, zonder de "
                           "meetonzekerheid te verrekenen.")
 NOTE_UNCERTAINTY_CHECK_NBN = ("De toetsing aan de eis gebeurt op de gemeten waarde met de "
-                              "tolerantie van NBN S 01-400-1; de meetonzekerheid wordt daarbij "
+                              "tolerantie van {nbn_short}; de meetonzekerheid wordt daarbij "
                               "niet apart verrekend.")
-# in-situ tolerance, NBN S 01-400-1:2022 5.4, 6.4 and 8.4 (calc/nbn.py)
+# in-situ tolerance, NBN S 01-400-1:2022 5.4, 6.4, 8.4 / NBN S 01-400-3:2026 5.2, 6.2, 8.4
 NOTE_TOLERANCE = (
-    "Toetsing volgens NBN S 01-400-1:2022 (5.4, 6.4 en 8.4): een in situ gemeten resultaat, "
+    "Toetsing volgens {nbn} ({clauses}): een in situ gemeten resultaat, "
     "afgerond op 1 dB, voldoet ook als het hoogstens 2 dB slechter is dan de eis "
     "(installatiegeluid: 1 dB). Voor ontvangstruimten kleiner dan 25 m\u00b3, uitgezonderd "
     "slaapkamers, is dat 4 dB (installatiegeluid: 3 dB). Zulke resultaten zijn aangeduid als "
@@ -107,7 +123,7 @@ NOTE_TOLERANCE = (
 # façade, NBN S 01-400-1:2022 Annex F.3 (NBN S 01-400-3:2026 Annex M.3 has the same numbers)
 NOTE_TOLERANCE_FACADE = (
     "Voor gevelgeluidisolatie is de tolerantie 3 dB, en 5 dB voor ontvangstruimten kleiner dan "
-    "25 m\u00b3, uitgezonderd slaapkamers (NBN S 01-400-1:2022, bijlage F.3).")
+    "25 m\u00b3, uitgezonderd slaapkamers ({nbn}, {annex}).")
 DETAIL_TOLERANCE = "tolerantie {tol} dB"
 DETAIL_TOLERANCE_SMALL = " (ruimte < 25 m\u00b3)"
 FACT_BASIS = "Eisen getoetst aan"
@@ -212,7 +228,7 @@ NOTE_INSTALLATION = (
     "LAeq,nT en LAFmax,nT zijn het gestandaardiseerde equivalente en maximale installatiegeluid "
     "(lager is beter): het A-gewogen geluiddrukniveau, energetisch gemiddeld over de metingen, "
     "verminderd met de nagalmindex k = 10 lg((T500 + T1000 + T2000) / (3 \u00d7 0,5 s)), "
-    "afgerond op 1 dB (formules van ISO 10052, zoals gebruikt in NBN S 01-400-1). LAFmax is "
+    "afgerond op 1 dB (formules van ISO 10052, zoals gebruikt in {nbn_short}). LAFmax is "
     "het hoogste niveau met tijdweging Fast binnen het tijdvenster. Er wordt geen correctie "
     "voor het achtergrondgeluiddrukniveau toegepast; ligt het niveau minder dan 6 dB erboven, "
     "dan is de waarde overschat.")
@@ -224,9 +240,10 @@ NOTE_FACADE = (
     "D2m,nT,w is de gewogen gestandaardiseerde gevelgeluidisolatie (hoger is beter): het verschil "
     "tussen het buitengeluiddrukniveau op 2 m voor de gevel (L1,2m) en het geluiddrukniveau in de "
     "ontvangstruimte (L2), gestandaardiseerd naar een nagalmtijd van 0,5 s. D_Atr = D2m,nT,w + Ctr "
-    "is de grootheid van de eis voor gevels in NBN S 01-400-1; D2m,A = D2m,nT,w + C die voor "
-    "gevels aan een gemeenschappelijke gang. De beoordeling gebeurt op basis van de "
-    "tertsbandniveaus van 100 tot 3150 Hz volgens ISO 717-1.")
+    "is de grootheid van de eis voor gevels in {nbn_short}. De beoordeling gebeurt op basis van "
+    "de tertsbandniveaus van 100 tot 3150 Hz volgens ISO 717-1.")
+# only when a façade is checked against D2m,A
+NOTE_FACADE_GALLERY = " D2m,A = D2m,nT,w + C is de grootheid voor gevels aan een gemeenschappelijke gang."
 NOTE_FACADE_METHOD = (
     "Werkwijze gevelgeluidisolatie: een luidspreker buiten straalt geluid naar de gevel; L1,2m "
     "is gemeten door met de microfoon op 2 m afstand langs de gevel te lopen, L2 in de "

@@ -87,11 +87,11 @@ def test_method_lines_name_only_the_kinds_in_the_report():
     assert method_lines([air], on) == [T.METHOD["airborne"]]
     assert method_lines([imp, air], on) == [T.METHOD["airborne"], T.METHOD["impact"]]
     inst = ev_with_days(1, kind="installation")
-    assert method_lines([inst], on) == [T.METHOD["installation"]]
+    assert method_lines([inst], on) == [T.nbn_text(T.METHOD["installation"])]
     inst.result.method = "integrated"                 # deviation from ISO 10052 6.3.4
-    assert method_lines([inst], on) == [T.METHOD["installation"] +
+    assert method_lines([inst], on) == [T.nbn_text(T.METHOD["installation"]) +
                                         T.METHOD_INSTALLATION_DEVIATION]
-    assert method_lines([inst], off) == [T.METHOD_INSTALLATION_FORMULAS]
+    assert method_lines([inst], off) == [T.nbn_text(T.METHOD_INSTALLATION_FORMULAS)]
 
 
 @needs_samples

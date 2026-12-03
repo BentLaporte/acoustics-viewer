@@ -25,6 +25,17 @@ to compare against yet**. Owner: Bent, acoustics engineer at SonIQ. Output goes 
   without being asked; propose the commit message and the commands.
 * Add a test with every behaviour change and keep the suite green (`python -m pytest -q`).
 
+## Run on this laptop (Windows, from the project folder)
+
+```
+.\.venv\Scripts\python -m gui                                  # the viewer
+.\.venv\Scripts\python -m gui --project "projects\X\X.json"    # the viewer with a project
+.\.venv\Scripts\python -m pytest -q                            # the tests
+```
+
+From Git Bash use forward slashes (`.venv/Scripts/python -m gui`). Or activate first with
+`.\.venv\Scripts\Activate.ps1`, then `python -m gui`.
+
 ## Settled decisions (do not revisit unless Bent asks)
 
 * ISO 717 reference curves and C/Ctr spectra: checked by Bent, correct in the code.
@@ -48,6 +59,11 @@ to compare against yet**. Owner: Bent, acoustics engineer at SonIQ. Output goes 
   `tolerance` ("Voldoet binnen tolerantie", olive green). Project switch `nbn_tolerance`
   (default on); rooms carry `volume` and `bedroom`. Single-measurement CLI commands are strict.
   NBN S 01-400-3:2026 has the same numbers; the schools draft (-2) is not implemented.
+* The project chooses which part the report cites (`Project.nbn_standard`, "1" or "3", default
+  "1"; Bent, 3 Dec 2026): "Belgian standard" in the export dialog, `--nbn-standard` on the CLI.
+  Only the wording changes (`{nbn}`, `{clauses}`, `{annex}` in `report_text.py`, filled by
+  `nbn_text`); the report never cites the other part or -2. Clauses cited for -3: 5.2, 6.2,
+  8.4 and annex M.3 (to be checked by Bent).
 * Seconds the instrument marked (record flag 1, probably overload, meaning unverified) are left
   out of every level calculation and named in the remarks (Bent, Oct 2026; Himpe L1). Airborne
   and impact use T30, else T20 per band and file where T30 is missing (as installation noise);
@@ -100,7 +116,7 @@ viewer (dialog with level history: drag the time window; third overview section,
 empty) and report (section, page per measurement, switch `integrated_method_note`). The report
 title is now "Geluidsmetingen" (Bent's choice). Development moved from Cowork (Linux) to Claude
 Code on Windows; tests must pass on both, so compare paths as `Path` objects, not strings.
-Last test run (3 Dec 2026, Windows, `.venv` Python 3.13): 338 passed, 1 skipped.
+Last test run (3 Dec 2026, Windows, `.venv` Python 3.13): 346 passed, 1 skipped.
 Bent has the texts of NBN S 01-400-1:2022, NBN S 01-400-3:2026, the NBN S 01-400-2 draft (2012)
 and ISO 12999-1/-2:2020. Open from NBN S 01-400-1 8.2 (not done, needs Bent): installation noise
 may be background-corrected when it fails (max -2.2 dB, then an upper limit) and gets +5 dB for

@@ -363,31 +363,33 @@ def measurement_dates_text(evs: list) -> str:
     return f"{_date_text(days[0])} {T.PERIOD_TO} {_date_text(days[-1])}"
 
 
-def method_lines(evs: list, options: ReportOptions) -> list[str]:
+def method_lines(evs: list, options: ReportOptions, standard: str = "1") -> list[str]:
     """One line per kind of measurement in the report: the standards that were followed.
 
     Installation noise measured with the integrated method deviates from ISO 10052 6.3.4: the
     line names the deviation, or, when the 'integrated method' remark is switched off, it does
-    not claim ISO 10052 as the measurement method (only its formulas)."""
+    not claim ISO 10052 as the measurement method (only its formulas). `standard` is the
+    project's Belgian standard (calc.nbn.STANDARDS) that the lines cite."""
     kinds = [k for k in ("airborne", "impact", "installation", "facade")
              if any(e.kind == k for e in evs)]
     lines = []
     for kind in kinds:
         if kind == "facade":                         # T = T0 assumed: a deviation, always stated
             assumed = any(e.ok and e.result.t_assumed for e in evs if e.kind == "facade")
-            lines.append(T.METHOD[kind] + (T.METHOD_FACADE_T0 if assumed else ""))
+            lines.append(T.nbn_text(T.METHOD[kind], standard)
+                         + (T.METHOD_FACADE_T0 if assumed else ""))
             continue
         if kind != "installation":
-            lines.append(T.METHOD[kind])
+            lines.append(T.nbn_text(T.METHOD[kind], standard))
             continue
         integrated = any(e.ok and e.result.method == "integrated"
                          for e in evs if e.kind == "installation")
         if not integrated:
-            lines.append(T.METHOD[kind])
+            lines.append(T.nbn_text(T.METHOD[kind], standard))
         elif options.integrated_method_note:
-            lines.append(T.METHOD[kind] + T.METHOD_INSTALLATION_DEVIATION)
+            lines.append(T.nbn_text(T.METHOD[kind], standard) + T.METHOD_INSTALLATION_DEVIATION)
         else:
-            lines.append(T.METHOD_INSTALLATION_FORMULAS)
+            lines.append(T.nbn_text(T.METHOD_INSTALLATION_FORMULAS, standard))
     return lines
 
 
@@ -407,7 +409,7 @@ def _title_block(project: Project, evs: list, date: dt.date, options: ReportOpti
     tested = measurement_dates_text(evs)
     if tested:                     # the date of the test is required, whatever the switches say
         facts.append((T.FACT_TEST_DATE, tested))
-    methods = method_lines(evs, options)
+    methods = method_lines(evs, options, project.nbn_standard)
     if methods:
         facts.append((T.FACT_METHOD, "<br/>".join(mk(m[0].upper() + m[1:]) for m in methods)))
     kinds = {e.kind for e in evs}
@@ -500,6 +502,7 @@ def _notes(evs: list, project: Project, options: ReportOptions, st: dict) -> lis
     """The 'Toelichting': only the notes that belong to what the report shows."""
     all_evs = list(evs)
     kinds = {e.kind for e in evs}
+    std = project.nbn_standard                     # the Belgian standard the notes cite
     items = []
     if "airborne" in kinds:
         names = [n for k, n in (("c", "C"), ("ctr", "Ctr"))
@@ -519,13 +522,14 @@ def _notes(evs: list, project: Project, options: ReportOptions, st: dict) -> lis
         names = [n for k, n in (("c", "C"), ("ctr", "Ctr"))
                  if k in shown_terms(options, project, evs, "facade")]
         terms = "" if "airborne" in kinds else " " + _term_sentence(names).strip()
-        items.append(mk(T.NOTE_FACADE + terms))
+        gallery = T.NOTE_FACADE_GALLERY if any(e.basis == "wc" for e in facades) else ""
+        items.append(mk(T.nbn_text(T.NOTE_FACADE, std) + gallery + terms))
         items.append(mk(T.NOTE_FACADE_METHOD))
         if any(e.ok and e.result.t_assumed for e in facades):     # a deviation: always stated
             items.append(mk(T.NOTE_FACADE_T0))
     installation = [e for e in evs if e.kind == "installation"]
     if installation:
-        items.append(mk(T.NOTE_INSTALLATION))
+        items.append(mk(T.nbn_text(T.NOTE_INSTALLATION, std)))
         if options.integrated_method_note and any(e.ok and e.result.method == "integrated"
                                                   for e in installation):
             items.append(T.NOTE_INTEGRATED)
@@ -533,13 +537,14 @@ def _notes(evs: list, project: Project, options: ReportOptions, st: dict) -> lis
     checked = [e for e in evs + installation if e.requirement is not None]
     nbn = any(e.tolerance for e in checked)
     if options.requirements and nbn:
-        items.append(mk(T.NOTE_TOLERANCE))
+        items.append(mk(T.nbn_text(T.NOTE_TOLERANCE, std)))
         if any(e.tolerance for e in checked if e.kind == "facade"):
-            items.append(mk(T.NOTE_TOLERANCE_FACADE))
+            items.append(mk(T.nbn_text(T.NOTE_TOLERANCE_FACADE, std)))
     if options.uncertainty and any(e.uncertainty is not None for e in evs):
         items.append(T.NOTE_UNCERTAINTY + (T.NOTE_UNCERTAINTY_FACADE if facades else ""))
         if options.requirements and checked:
-            items.append(T.NOTE_UNCERTAINTY_CHECK_NBN if nbn else T.NOTE_UNCERTAINTY_CHECK)
+            items.append(T.nbn_text(T.NOTE_UNCERTAINTY_CHECK_NBN, std) if nbn
+                         else T.NOTE_UNCERTAINTY_CHECK)
     limit = [e for e in evs if e.ok and e.result.n_limit]
     if options.requirements:
         others = any(e.requirement is not None for e in evs if e.kind in ("airborne", "impact"))

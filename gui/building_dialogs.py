@@ -10,6 +10,7 @@ from calc.building import (AIRBORNE_BASES, FACADE_BASES, IMPACT_BASES, INSTALLAT
                            AirborneSituation, FacadeSituation, ImpactSituation, Photo, Project,
                            ReportInfo, Room, situation_name)
 
+from calc.nbn import STANDARDS
 from export.report_options import GROUPS, TOGGLES, ReportOptions
 
 from .background_window import BackgroundRow
@@ -559,6 +560,15 @@ class ReportDialog(QtWidgets.QDialog):
                                           "tapping machine... (the sound level meters are "
                                           "listed automatically from the files)")
         self.equipment.setFixedHeight(70)
+        # the Belgian standard the report cites (method lines, tolerance notes); the tolerances
+        # are the same in both parts, so the results do not change
+        self.standard = QtWidgets.QComboBox()
+        for key, name in STANDARDS.items():
+            self.standard.addItem(name + {"1": " (dwellings)", "3": " (non-residential)"}[key], key)
+        self.standard.setCurrentIndex(max(0, self.standard.findData(project.nbn_standard)))
+        self.standard.setToolTip("The part of NBN S 01-400 this project follows. The report "
+                                 "cites only this part (its clauses for the in-situ tolerance).")
+        form.addRow("Belgian standard:", self.standard)
         form.addRow("Client:", self.client)
         form.addRow("Location:", self.location)
         form.addRow("Prepared by:", self.author)
@@ -628,6 +638,10 @@ class ReportDialog(QtWidgets.QDialog):
     def report_date(self) -> dt.date:
         d = self.date.date()
         return dt.date(d.year(), d.month(), d.day())
+
+    def nbn_standard(self) -> str:
+        """The chosen part of NBN S 01-400: '1' or '3' (calc.nbn.STANDARDS)."""
+        return self.standard.currentData()
 
     def report_options(self) -> ReportOptions:
         """The chosen switches (a disabled box keeps its saved value) and the report date."""

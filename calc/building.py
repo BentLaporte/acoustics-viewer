@@ -30,7 +30,7 @@ from .impact import ImpactResult, compute_impact
 from .installation import QUANTITIES, InstallationResult, Recording, compute_installation
 from .iso10052 import round_db
 from .iso12999 import expanded_uncertainty
-from .nbn import in_situ_tolerance, is_small_room
+from .nbn import DEFAULT_STANDARD, STANDARDS, in_situ_tolerance, is_small_room
 
 SCHEMA_VERSION = 2          # 2: measurements have a comment instead of a stored name
 KINDS = ("airborne", "impact", "installation", "facade")
@@ -174,6 +174,8 @@ class Project:
     airborne_basis: str = "w"       # what airborne requirements are checked against
     impact_basis: str = "w"         # what impact requirements are checked against
     nbn_tolerance: bool = True      # check with the in-situ tolerance of NBN S 01-400 (calc.nbn)
+    # which NBN S 01-400 part the report cites: '1' (dwellings) or '3' (non-residential)
+    nbn_standard: str = DEFAULT_STANDARD
     rooms: list[Room] = field(default_factory=list)
     airborne: list[AirborneSituation] = field(default_factory=list)
     impact: list[ImpactSituation] = field(default_factory=list)
@@ -633,6 +635,7 @@ def project_to_dict(project: Project, base: Path) -> dict:
         "airborne_basis": project.airborne_basis,
         "impact_basis": project.impact_basis,
         "nbn_tolerance": project.nbn_tolerance,
+        "nbn_standard": project.nbn_standard,
         "background_files": _rel(project.background_files, base),
         "rooms": [{"name": r.name, "rt_files": _rel(r.rt_files, base),
                    "background_files": _rel(r.background_files, base),
@@ -708,6 +711,9 @@ def project_from_dict(d: dict, base: Path) -> Project:
         impact_basis=basis("impact_basis", IMPACT_BASES),
         # added within schema 2: files without it get the tolerance (the Belgian rule)
         nbn_tolerance=bool(d.get("nbn_tolerance", True)),
+        # added within schema 2: files without it cite NBN S 01-400-1, as before
+        nbn_standard=d.get("nbn_standard") if d.get("nbn_standard") in STANDARDS
+        else DEFAULT_STANDARD,
         background_files=_abs(d.get("background_files", []), base),
         rooms=[Room(r["name"], _abs(r.get("rt_files", []), base),
                     _abs(r.get("background_files", []), base),

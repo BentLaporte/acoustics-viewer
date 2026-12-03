@@ -498,6 +498,7 @@ class FakeReportDialog:
     files_ = False           # the file list on measurement pages (off by default)
     open_ = False
     extra_ = {}              # other switches, e.g. {'requirements': False}
+    standard_ = "1"          # the part of NBN S 01-400 the report cites
     seen = None
 
     def __init__(self, project, n_included, n_left_out, parent=None):
@@ -513,6 +514,9 @@ class FakeReportDialog:
 
     def info(self):
         return FakeReportDialog.info_
+
+    def nbn_standard(self):
+        return FakeReportDialog.standard_
 
     def report_date(self):
         import datetime as dt
@@ -742,6 +746,28 @@ def test_photos_survive_save_and_open_in_the_viewer(app, settings, tmp_path):
     assert other.open_path(tmp_path / "with_photos.json")
     assert other.project.room("A").photos[0].caption == "Main view"
     assert Path(other.project.room("A").photos[0].path).samefile(files[0])
+
+
+def test_report_dialog_belgian_standard(app, settings, tmp_path, monkeypatch):
+    pytest.importorskip("pypdf")
+    from gui.building_dialogs import ReportDialog
+    from gui.building_page import BuildingPage
+    p = project(tmp_path)
+    d = ReportDialog(p, 4, 0)
+    assert d.nbn_standard() == "1" and "NBN S 01-400-1:2022" in d.standard.currentText()
+    p.nbn_standard = "3"
+    d = ReportDialog(p, 4, 0)                                   # opens on the project's choice
+    assert d.nbn_standard() == "3" and "NBN S 01-400-3:2026" in d.standard.currentText()
+    # the choice made at export is stored in the project (and so saved with it)
+    page = BuildingPage(settings)
+    page.set_project(project(tmp_path))
+    FakeReportDialog.accepted, FakeReportDialog.open_, FakeReportDialog.standard_ = True, False, "3"
+    _patch_export(monkeypatch, tmp_path / "std")
+    try:
+        page.export_pdf()
+    finally:
+        FakeReportDialog.standard_ = "1"
+    assert page.project.nbn_standard == "3" and page.dirty
 
 
 def test_report_dialog_photo_option(app, settings, tmp_path):
