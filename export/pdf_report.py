@@ -1034,6 +1034,9 @@ def _detail_page(ev: Evaluated, color: str, project: Project, options: ReportOpt
 
 
 # ----------------------------------------------------------------------------- main entry
+REPORT_KINDS = ("airborne", "impact", "installation")
+
+
 def build_pdf_report(project: Project, evaluated: list, path, options: ReportOptions | None = None,
                      hidden=()) -> Path:
     """Write the PDF report of the building to `path` and return the path.
@@ -1050,7 +1053,9 @@ def build_pdf_report(project: Project, evaluated: list, path, options: ReportOpt
     colors, dashed = {}, {}
     for i, e in enumerate(evaluated):          # same colour per measurement as in the viewer
         colors[id(e)], dashed[id(e)] = style_of(i)
-    evs = [e for e in evaluated if (e.kind, e.name) not in hidden]
+    # façade measurements get their own section later (issue #1); until then they are left
+    # out rather than shown with the layout of another kind (the CLI says so)
+    evs = [e for e in evaluated if (e.kind, e.name) not in hidden and e.kind in REPORT_KINDS]
     air = [e for e in evs if e.kind == "airborne"]
     imp = [e for e in evs if e.kind == "impact"]
     ins = [e for e in evs if e.kind == "installation"]

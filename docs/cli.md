@@ -58,8 +58,9 @@ Every level file (source, outdoor, receiver, tapping, background, installation l
 | `--requirement DB` | required value in dB (at least) |
 | `--basis` | `wctr` = D_Atr = D2m,nT,w + Ctr (default: the quantity of NBN S 01-400-1 / -3), `wc` = D2m,nT,w + C (D2m,A, shared galleries), `w` = D2m,nT,w |
 
-The single-measurement command checks strictly (no NBN tolerance). For a building the façade
-tolerance will be 3 dB, 5 dB for receiving rooms under 25 m3 that are not bedrooms.
+The single-measurement command checks strictly (no NBN tolerance). In a building the façade
+tolerance is 3 dB, 5 dB for receiving rooms under 25 m3 that are not bedrooms (NBN S 01-400-1
+Annex F.3, NBN S 01-400-3 Annex M.3).
 
 `installation`
 
@@ -175,13 +176,19 @@ energy-averaged over the files.
 | `nbn_tolerance` | true = requirements are checked with the NBN S 01-400 in-situ tolerance |
 | `summary` | counts: `complies`, `tolerance`, `fails`, `inconclusive`, `no_result`, `none` (no requirement), `errors` |
 | `equipment[]` | `{instrument, serial, used_for[]}` found in the files of all measurements |
-| `measurements[]` | measurement objects as above (airborne first, then impact, then installation noise). An installation measurement is an *installation object* with, in addition, `name`, `source_room` (where the installation is, may be empty), `receiver_room` and `comment`; its `remarks` are the short ones of the viewer |
+| `measurements[]` | measurement objects as above (airborne first, then impact, installation noise, façade). An installation measurement is an *installation object* with, in addition, `name`, `source_room` (where the installation is, may be empty), `receiver_room` and `comment`; its `remarks` are the short ones of the viewer |
 
 The building CSV has one row per measurement; the last column, `quantity`, says what
-`single_number_db` is (`DnT,w`, `L'nT,w`, `LAeq,nT` or `LAFmax,nT`). In the project file installation
+`single_number_db` is (`DnT,w`, `L'nT,w`, `LAeq,nT`, `LAFmax,nT` or `D2m,nT,w`); for a façade
+`source_or_tapping_room` holds the façade label. In the project file installation
 measurements are stored under `"installation"`, each level file with its time window
 (`{"file", "start_s", "end_s"}`, `end_s` null = to the end of the file). Rooms carry
 `volume_m3` (null = unknown) and `bedroom`; the project carries `nbn_tolerance` (missing = true).
+Façade measurements are stored under `"facade"` (only when there are any): `receiver_room`,
+`facade` (a label such as `front`, not a room), `comment`, `requirement`, `basis` (`wctr`,
+`wc` or `w`, per measurement; default `wctr` = D_Atr), `outdoor_files`, `receiver_files`. They
+use the reverberation time files of the receiving room when it has any, otherwise T = T0 is
+assumed. The PDF report and the viewer do not show façade measurements yet.
 
 ### `info` output (JSON)
 

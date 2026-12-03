@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from .airborne import AirborneResult, compute_airborne
-from .facade import FacadeResult
+from .facade import FacadeResult, compute_facade
 from .impact import ImpactResult, compute_impact
 from .installation import QUANTITIES, InstallationResult, Recording, compute_installation
 from .iso10052 import round_db
@@ -33,7 +33,7 @@ from .iso12999 import expanded_uncertainty
 from .nbn import in_situ_tolerance, is_small_room
 
 SCHEMA_VERSION = 2          # 2: measurements have a comment instead of a stored name
-KINDS = ("airborne", "impact", "installation")
+KINDS = ("airborne", "impact", "installation", "facade")
 
 
 # Quantities a requirement can be checked against (chosen per building and measurement type)
@@ -134,6 +134,27 @@ class InstallationSituation:
 
 
 @dataclass
+class FacadeSituation:
+    """Façade sound insulation, global loudspeaker method (calc.facade). The reverberation time
+    is the receiving room's when it has files, otherwise T = T0 is assumed."""
+    receiver_room: str
+    outdoor_files: list[str] = field(default_factory=list)      # L1,2m, 2 m in front of the façade
+    receiver_files: list[str] = field(default_factory=list)
+    facade: str = ""                # which façade, e.g. 'front', 'garden side' (informative)
+    comment: str = ""
+    requirement: int | None = None  # dB: the compared value (default D_Atr) must be at least this
+    # per measurement (our choice): a street façade (D_Atr) and a gallery façade (D2m,A) can be
+    # in one building
+    basis: str = "wctr"
+
+    kind = "facade"
+
+    @property
+    def base_name(self) -> str:
+        return situation_name(self.kind, self.facade, self.receiver_room, self.comment)
+
+
+@dataclass
 class ReportInfo:
     """Free text that goes on the first page of the PDF report."""
     client: str = ""
@@ -155,6 +176,7 @@ class Project:
     airborne: list[AirborneSituation] = field(default_factory=list)
     impact: list[ImpactSituation] = field(default_factory=list)
     installation: list[InstallationSituation] = field(default_factory=list)
+    facade: list[FacadeSituation] = field(default_factory=list)
     report: ReportInfo = field(default_factory=ReportInfo)
     # what the PDF report contains: switch name -> True/False (see export/report_options.py);
     # empty = all defaults. Kept as a plain dict so calc/ does not depend on export/.
@@ -168,13 +190,13 @@ class Project:
         self.rooms.sort(key=lambda r: natural_key(r.name))
 
     def situations(self, kind: str) -> list:
-        """The list of measurements of one kind ('airborne', 'impact', 'installation')."""
+        """The list of measurements of one kind (see KINDS)."""
         return {"airborne": self.airborne, "impact": self.impact,
-                "installation": self.installation}[kind]
+                "installation": self.installation, "facade": self.facade}[kind]
 
     def all_situations(self) -> list:
-        """Every measurement: airborne first, then impact, then installation, entry order."""
-        return [*self.airborne, *self.impact, *self.installation]
+        """Every measurement: airborne, impact, installation, façade (KINDS order), entry order."""
+        return [*self.airborne, *self.impact, *self.installation, *self.facade]
 
     def situation_names(self) -> list[str]:
         """Unique automatic names, in the order of all_situations().
@@ -493,6 +515,27 @@ def _evaluate_installation(project: Project, s: InstallationSituation, name: str
                          _error_text(exc), s.comment, s.requirement, s.quantity)
 
 
+def _evaluate_facade(project: Project, s: FacadeSituation, name: str) -> Evaluated:
+    try:
+        recv = project.room(s.receiver_room)
+        if recv is None:
+            raise ValueError(f"receiving room '{s.receiver_room}' does not exist")
+        _need(s.outdoor_files, "outdoor level files (L1,2m)")
+        _need(s.receiver_files, "receiving room level files")
+        bg = project.background_for(recv)
+        _need(bg, "background files (building or room)")
+        # no reverberation time files in the room: compute_facade assumes T = T0 (a remark)
+        res = compute_facade(s.outdoor_files, s.receiver_files, bg, recv.rt_files or None,
+                             project.rt_kind)
+        return Evaluated("facade", name, s.facade, s.receiver_room, res,
+                         comment=s.comment, requirement=s.requirement, basis=s.basis,
+                         rt_from=recv.rt_from if recv.rt_files else "",
+                         **_tolerance(project, "facade", recv))
+    except Exception as exc:
+        return Evaluated("facade", name, s.facade, s.receiver_room, None,
+                         _error_text(exc), s.comment, s.requirement, s.basis)
+
+
 def _error_text(exc: Exception) -> str:
     if isinstance(exc, FileNotFoundError):
         return f"file not found: {Path(str(exc.filename)).name}"
@@ -512,7 +555,8 @@ def equipment_used(evaluated) -> list[tuple[str, int, tuple[str, ...]]]:
             for i in infos:
                 if i.instrument and i.serial is not None:
                     found.setdefault((i.instrument, i.serial), set()).add(role)
-    order = {"source": 0, "receiver": 1, "tapping": 2, "level": 3, "background": 4, "rt": 5}
+    order = {"source": 0, "outdoor": 0, "receiver": 1, "tapping": 2, "level": 3, "background": 4,
+             "rt": 5}
     return [(t, s, tuple(sorted(r, key=order.get))) for (t, s), r in sorted(found.items())]
 
 
@@ -520,7 +564,7 @@ def evaluate_situation(project: Project, situation, name: str = "") -> Evaluated
     """One measurement with the rooms and background of the project (e.g. while it is being
     edited, before it is part of the project)."""
     evaluate = {"airborne": _evaluate_airborne, "impact": _evaluate_impact,
-                "installation": _evaluate_installation}
+                "installation": _evaluate_installation, "facade": _evaluate_facade}
     return evaluate[situation.kind](project, situation, name or situation.base_name)
 
 
@@ -610,6 +654,12 @@ def project_to_dict(project: Project, base: Path) -> dict:
                               "quantity": s.quantity, "method": s.method,
                               "recordings": _recordings_to_list(s.recordings, base)}
                              for s in project.installation]} if project.installation else {}),
+        # added within schema 2, like installation: only written when there are façades
+        **({"facade": [{"receiver_room": s.receiver_room, "facade": s.facade,
+                        "comment": s.comment, "requirement": s.requirement, "basis": s.basis,
+                        "outdoor_files": _rel(s.outdoor_files, base),
+                        "receiver_files": _rel(s.receiver_files, base)}
+                       for s in project.facade]} if project.facade else {}),
     }
 
 
@@ -677,7 +727,12 @@ def project_from_dict(d: dict, base: Path) -> Project:
             s.get("source_room", ""), s.get("comment", ""), s.get("requirement"),
             s.get("quantity") if s.get("quantity") in INSTALLATION_QUANTITIES else "laeq",
             s.get("method") if s.get("method") in ("integrated", "positions") else "integrated")
-            for s in d.get("installation", [])])
+            for s in d.get("installation", [])],
+        facade=[FacadeSituation(
+            s["receiver_room"], _abs(s.get("outdoor_files", []), base),
+            _abs(s.get("receiver_files", []), base), s.get("facade", ""), s.get("comment", ""),
+            s.get("requirement"), s.get("basis") if s.get("basis") in FACADE_BASES else "wctr")
+            for s in d.get("facade", [])])
     rep = d.get("report", {})
     project.report = ReportInfo(rep.get("client", ""), rep.get("location", ""),
                                 rep.get("author", ""), rep.get("remarks", ""),

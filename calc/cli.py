@@ -175,13 +175,15 @@ def format_building_text(project, evs) -> str:
     for e in evs:
         r = e.result
         value = "-" if e.value is None else f"{e.value}"
-        if e.kind == "airborne":
+        if e.higher_is_better:                      # airborne, façade: C and Ctr
             c, ctr = (_signed(r.c), _signed(r.ctr)) if r and e.rating else ("-", "-")
         elif e.kind == "impact":
             c, ctr = (_signed(r.ci), "") if r and e.rating else ("-", "")
         else:                                       # installation noise: a single value
             c, ctr = e.basis_label, ""
-        req = "" if e.requirement is None else f"{'>=' if e.kind == 'airborne' else '<='} {e.requirement}"
+        req = "" if e.requirement is None else f"{'>=' if e.higher_is_better else '<='} {e.requirement}"
+        if req and e.kind == "facade":              # its basis is per measurement
+            req = f"{e.basis_label} {req}"
         chk = e.check
         check = "ERROR: " + (e.error or "") if not e.ok else (
             chk.text + ("" if chk.margin is None else f" ({chk.margin:+d} dB)") if req else "")
@@ -210,16 +212,17 @@ def format_building_csv(project, evs) -> str:
     for e in evs:
         r = e.result
         ok = r is not None and e.rating is not None
-        c = {"airborne": "c", "impact": "ci"}.get(e.kind)
+        c = {"airborne": "c", "facade": "c", "impact": "ci"}.get(e.kind)
         c = getattr(r, c) if ok and c else ""
-        ctr = r.ctr if (ok and e.kind == "airborne") else ""
+        ctr = r.ctr if (ok and e.higher_is_better) else ""
         chk = e.check
         w.writerow([e.kind, e.name, e.source_room, e.receiver_room, e.comment,
                     "" if e.value is None else e.value, c, ctr,
                     "" if e.requirement is None else e.requirement,
                     "" if chk.status == "none" else chk.status,
                     "" if chk.margin is None else chk.margin, e.error or "",
-                    {"airborne": "DnT,w", "impact": "L'nT,w"}.get(e.kind) or e.basis_label])
+                    {"airborne": "DnT,w", "impact": "L'nT,w", "facade": "D2m,nT,w"}.get(e.kind)
+                    or e.basis_label])
     return buf.getvalue().rstrip("\n")
 
 
@@ -419,6 +422,8 @@ def cmd_building(args) -> int:
         on = {t.key for t in TOGGLES if getattr(args, f"on_{t.key}", False)}
         options = ReportOptions(**{k: (v or k in on) and k not in off for k, v in saved.items()},
                                 date=when)
+        if any(e.kind == "facade" for e in evs):
+            print("note: façade measurements are not in the PDF report yet", file=sys.stderr)
         try:
             build_pdf_report(project, evs, args.pdf, options)
         except OSError as exc:

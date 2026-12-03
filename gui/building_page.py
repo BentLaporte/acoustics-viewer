@@ -408,10 +408,11 @@ class BuildingPage(QtWidgets.QWidget):
 
     @staticmethod
     def requirement_text(kind: str, value) -> str:
-        """'>= 54 dB' for airborne (at least), '<= 58 dB' for impact (at most); '' if none."""
+        """'>= 54 dB' for airborne and fa\u00e7ade (at least), '<= 58 dB' for impact and installation
+        noise (at most); '' if none."""
         if value is None:
             return ""
-        return f"{'\u2265' if kind == 'airborne' else '\u2264'} {value} dB"
+        return f"{'\u2265' if kind in ('airborne', 'facade') else '\u2264'} {value} dB"
 
     @staticmethod
     def files_text(paths) -> str:
@@ -509,7 +510,8 @@ class BuildingPage(QtWidgets.QWidget):
         # sections, as before installation noise existed
         present = {e.kind for e in self.evaluated} or {"airborne", "impact"}
         for kind in KINDS:
-            self.sections[kind].setVisible(kind in present)
+            if kind in self.sections:       # façade: no overview section yet (issue #1)
+                self.sections[kind].setVisible(kind in present)
         for kind, table in self.tables.items():
             table.blockSignals(True)
             # the requirement column is named after the quantity it is checked against
@@ -637,6 +639,8 @@ class BuildingPage(QtWidgets.QWidget):
                 for s in self.project.installation:
                     s.receiver_room = new.name if s.receiver_room == old.name else s.receiver_room
                     s.source_room = new.name if s.source_room == old.name else s.source_room
+                for s in self.project.facade:
+                    s.receiver_room = new.name if s.receiver_room == old.name else s.receiver_room
             self.project.rooms[i] = new
             self.project.sort_rooms()
             self.changed()
@@ -644,7 +648,8 @@ class BuildingPage(QtWidgets.QWidget):
     def users_of(self, room: str) -> list[str]:
         p = self.project
         other = {"airborne": "source_room", "impact": "tapping_room",
-                 "installation": "source_room"}
+                 "installation": "source_room",
+                 "facade": "receiver_room"}       # the façade label is not a room
         return [name for s, name in zip(p.all_situations(), p.situation_names())
                 if room in (s.receiver_room, getattr(s, other[s.kind]))]
 
@@ -693,6 +698,11 @@ class BuildingPage(QtWidgets.QWidget):
         if row < 0:
             return
         kind, i = self.locate(row)
+        if kind == "facade":
+            QtWidgets.QMessageBox.information(
+                self, "Edit measurement",
+                "Façade measurements cannot be edited in the viewer yet; edit the project file.")
+            return
         lst = self.project.situations(kind)
         old = lst[i]
         n_rooms = len(self.project.rooms)
@@ -760,7 +770,7 @@ class BuildingPage(QtWidgets.QWidget):
         if row < 0:
             return
         kind, i = self.locate(row)
-        if kind == "installation":             # its details (level history) are in its dialog
+        if kind in ("installation", "facade"):  # installation: details are in its dialog
             self.edit_measurement()
             return
         if kind == "airborne":
