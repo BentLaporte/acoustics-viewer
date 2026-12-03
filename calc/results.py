@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from .building import AIRBORNE_BASES, IMPACT_BASES, Evaluated
+from .building import AIRBORNE_BASES, FACADE_BASES, IMPACT_BASES, Evaluated
 from .iso717 import BANDS, REF_AIRBORNE, REF_IMPACT, LIMIT_DB
 from .iso12999 import COVERAGE_K, SITUATION
 
@@ -44,16 +44,18 @@ def _files(info) -> dict:
 
 
 def evaluated_to_dict(ev: Evaluated, bands: bool = True) -> dict:
-    """One measurement (airborne or impact) with its rating, requirement check and, if
+    """One measurement (airborne, impact or façade) with its rating, requirement check and, if
     bands=True, the values per one-third-octave band."""
     if ev.kind == "installation":
         return _installation_evaluated(ev)
-    airborne = ev.kind == "airborne"
+    airborne = ev.higher_is_better                   # airborne and façade: D, C and Ctr
+    facade = ev.kind == "facade"
     out = {
         "schema_version": SCHEMA_VERSION,
         "kind": ev.kind,
         "name": ev.name,
-        "source_room" if airborne else "tapping_room": ev.source_room,
+        {"airborne": "source_room", "impact": "tapping_room", "facade": "facade"}[ev.kind]:
+            ev.source_room,
         "receiver_room": ev.receiver_room,
         "comment": ev.comment,
         "ok": ev.ok,
@@ -69,7 +71,7 @@ def evaluated_to_dict(ev: Evaluated, bands: bool = True) -> dict:
         return out
     rating = r.rating
     result = {
-        "quantity": "DnT,w" if airborne else "L'nT,w",
+        "quantity": {"airborne": "DnT,w", "impact": "L'nT,w", "facade": "D2m,nT,w"}[ev.kind],
         "single_number_db": None if rating is None else rating.value,
         "C" if airborne else "CI": None if rating is None else (r.c if airborne else r.ci),
         "reference_curve_shift_db": None if rating is None else rating.shift,
@@ -80,6 +82,10 @@ def evaluated_to_dict(ev: Evaluated, bands: bool = True) -> dict:
     }
     if airborne:
         result["Ctr"] = None if rating is None else r.ctr
+    if facade:
+        # no reverberation time measured: T = T0, the value is effectively D2m (a deviation)
+        result["reverberation_time_assumed"] = r.t_assumed
+        result["D_Atr_db"] = r.d_atr                 # D2m,nT,w + Ctr, the NBN requirement
     out["result"] = result
     if ev.requirement is not None:
         chk = ev.check
@@ -104,7 +110,19 @@ def evaluated_to_dict(ev: Evaluated, bands: bool = True) -> dict:
     out["files"] = _files(r.info)
     if bands:
         out["bands_hz"] = [int(b) for b in BANDS]
-        if airborne:
+        if facade:
+            out["bands"] = {
+                "outdoor_level_L1_2m_db": _list(r.l1, 2),
+                "receiver_level_measured_db": _list(r.l2_raw, 2),
+                "background_level_db": _list(r.lb, 2),
+                "receiver_level_corrected_db": _list(r.l2, 2),
+                "background_correction": [str(x) for x in r.status],
+                "reverberation_time_s": _list(r.t, 3),
+                "level_difference_D2m_db": _list(r.d, 2),
+                "standardized_level_difference_D2mnT_db": _list(r.d2mnt, 2),
+                "reference_curve_unshifted_db": _list(REF_AIRBORNE),
+            }
+        elif airborne:
             out["bands"] = {
                 "source_level_db": _list(r.l1, 2),
                 "receiver_level_measured_db": _list(r.l2_raw, 2),
@@ -133,7 +151,7 @@ def evaluated_to_dict(ev: Evaluated, bands: bool = True) -> dict:
 
 def bases_text(kind: str) -> dict:
     """The allowed --basis values of a kind, with the quantity they stand for."""
-    return dict(AIRBORNE_BASES if kind == "airborne" else IMPACT_BASES)
+    return dict({"airborne": AIRBORNE_BASES, "impact": IMPACT_BASES, "facade": FACADE_BASES}[kind])
 
 
 def _installation_evaluated(ev: Evaluated) -> dict:

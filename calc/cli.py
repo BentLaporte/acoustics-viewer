@@ -3,6 +3,8 @@
   airborne   DnT,w (C; Ctr) from level files of the source room, the receiving room, the
              background and the reverberation time
   impact     L'nT,w (C_I) from tapping machine, background and reverberation time files
+  facade     D2m,nT,w (C; Ctr) and D_Atr from the outdoor level 2 m in front of the façade, the
+             receiving room, the background and optionally the reverberation time
   installation  L_Aeq,nT or L_AFmax,nT (installation noise, ISO 10052 / NBN S 01-400-1) from
              level files, reverberation time files and optionally a background file
   building   evaluate every measurement of a building project file (.json), optionally write
@@ -30,8 +32,9 @@ from svl.parser import SvlError, read_svl
 from svl.rt import read_rt
 
 from .airborne import compute_airborne
-from .building import (AIRBORNE_BASES, IMPACT_BASES, Evaluated, equipment_used, evaluate_project,
+from .building import (AIRBORNE_BASES, FACADE_BASES, IMPACT_BASES, Evaluated, equipment_used, evaluate_project,
                        load_project)
+from .facade import compute_facade
 from .impact import compute_impact
 from .installation import (METHODS, QUANTITIES, Recording, check_requirement,
                            compute_installation)
@@ -68,8 +71,10 @@ def _signed(v) -> str:
 
 def _bands_table(ev: Evaluated) -> list[str]:
     r, rt = ev.result, ev.rating
-    air = ev.kind == "airborne"
-    if air:
+    air = ev.higher_is_better                       # airborne and façade: L1, L2, D
+    if ev.kind == "facade":
+        head = ["Hz", "L1,2m", "L2 meas", "Lb", "L2 corr", "T [s]", "D2m", "D2m,nT", "ref", "dev"]
+    elif air:
         head = ["Hz", "L1", "L2 meas", "Lb", "L2 corr", "T [s]", "D", "DnT", "ref", "dev"]
     else:
         head = ["Hz", "Li meas", "Lb", "Li corr", "T [s]", "L'nT", "ref", "dev"]
@@ -80,7 +85,7 @@ def _bands_table(ev: Evaluated) -> list[str]:
         ref = "-" if rt is None else f"{int(rt.curve[i])}"
         dev = "-" if rt is None or rt.deviations[i] == 0 else f"{rt.deviations[i]:.1f}"
         cells = ([f"{int(hz)}", _f(r.l1[i], 1, 7), _f(raw, 1, 7), _f(r.lb[i], 1, 7), _f(corr, 1, 7),
-                  _f(r.t[i], 3, 7), _f(r.d[i], 1, 7), _f(r.dnt[i], 1, 7)] if air else
+                  _f(r.t[i], 3, 7), _f(r.d[i], 1, 7), _f(ev.curve[i], 1, 7)] if air else
                  [f"{int(hz)}", _f(raw, 1, 7), _f(r.lb[i], 1, 7), _f(corr, 1, 7), _f(r.t[i], 3, 7),
                   _f(r.lnt[i], 1, 7)])
         lines.append("".join(f"{c:>8}" for c in cells) + f"{ref:>8}{dev:>8}{star}")
@@ -88,21 +93,28 @@ def _bands_table(ev: Evaluated) -> list[str]:
 
 
 def format_measurement_text(ev: Evaluated) -> str:
-    """Human readable result of one airborne or impact calculation."""
-    air = ev.kind == "airborne"
-    title = "Airborne sound insulation (DnT,w)" if air else "Impact sound insulation (L'nT,w)"
+    """Human readable result of one airborne, impact or façade calculation."""
+    air = ev.higher_is_better
+    title = {"airborne": "Airborne sound insulation (DnT,w)",
+             "impact": "Impact sound insulation (L'nT,w)",
+             "facade": "Facade sound insulation (D2m,nT,w)"}[ev.kind]
     out = [title, ""]
     if not ev.ok:
         return "\n".join(out + [f"  Could not be calculated: {ev.error}"])
     r, rt = ev.result, ev.rating
     out.append("Files:")
-    out += [_file_line(role, infos) for role, infos in r.info.items()]
-    out += ["", f"Reverberation time used: {r.t_kind.upper()}   (levels in dB, T in s, "
+    out += [_file_line(role, infos) for role, infos in r.info.items() if infos]
+    used = ("not measured, T = T0 = 0.5 s assumed (the result is D2m)"
+            if getattr(r, "t_assumed", False) else r.t_kind.upper())
+    out += ["", f"Reverberation time used: {used}", "(levels in dB, T in s, "
                 "* = band within 6 dB of the background)", ""]
     out += _bands_table(ev)
     out.append("")
     if rt is None:
         out.append("Rating not possible: no reverberation time in some bands.")
+    elif ev.kind == "facade":
+        out.append(f"D2m,nT,w = {rt.value} dB   C = {_signed(r.c)}   Ctr = {_signed(r.ctr)}   "
+                   f"(D_Atr = D2m,nT,w + Ctr = {r.d_atr} dB)")
     elif air:
         out.append(f"DnT,w = {rt.value} dB   C = {_signed(r.c)}   Ctr = {_signed(r.ctr)}")
     else:
@@ -338,10 +350,19 @@ def _checked(files, role: str) -> list[str]:
     return paths
 
 
+def _rt_files(files) -> list[str]:
+    """--rt is optional for a façade: no files = no reverberation time measured (T = T0)."""
+    return _checked(files, "rt") if files else []
+
+
 def _single(args) -> Evaluated:
-    air = args.command == "airborne"
     try:
-        if air:
+        if args.command == "facade":
+            res = compute_facade(_checked(args.outdoor, "outdoor"), _checked(args.receiver, "receiver"),
+                                 _checked(args.background, "background"), _rt_files(args.rt),
+                                 args.rt_kind)
+            ev = Evaluated("facade", "facade", "", "", res)
+        elif args.command == "airborne":
             res = compute_airborne(_checked(args.source, "source"), _checked(args.receiver, "receiver"),
                                    _checked(args.background, "background"), _checked(args.rt, "rt"),
                                    args.rt_kind)
@@ -476,6 +497,21 @@ def build_parser() -> argparse.ArgumentParser:
                    help="what the requirement is checked against: w = L'nT,w (default), wci = L'nT,w + C_I")
     _common(i)
 
+    f = sub.add_parser("facade", help="D2m,nT,w (C; Ctr) and D_Atr of a façade (loudspeaker, global method)")
+    f.add_argument("--outdoor", nargs="+", required=True, metavar="SVL",
+                   help="outdoor level file(s) 2 m in front of the façade (L1,2m)")
+    f.add_argument("--receiver", nargs="+", required=True, metavar="SVL", help="receiving room level file(s)")
+    f.add_argument("--background", nargs="+", required=True, metavar="SVL", help="background level file(s) of the receiving room")
+    f.add_argument("--rt", nargs="+", metavar="SVL",
+                   help="reverberation time file(s) of the receiving room; leave out when not "
+                        "measured: T = T0 = 0.5 s is assumed (no correction, the result is D2m)")
+    f.add_argument("--rt-kind", choices=RT_KINDS, default="t30", help="which reverberation time to use (default t30)")
+    f.add_argument("--requirement", type=int, metavar="DB", help="required value in dB (at least)")
+    f.add_argument("--basis", choices=list(FACADE_BASES), default="wctr",
+                   help="what the requirement is checked against: wctr = D_Atr = D2m,nT,w + Ctr "
+                        "(default, NBN S 01-400), wc = D2m,nT,w + C, w = D2m,nT,w")
+    _common(f)
+
     s = sub.add_parser("installation", help="L_Aeq,nT or L_AFmax,nT of service equipment (installation noise)")
     s.add_argument("--level", nargs="+", required=True, metavar="SVL[@START-END]",
                    help="level file(s) of the room; @START-END uses only those seconds (e.g. L22.SVL@5-35)")
@@ -506,7 +542,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        if args.command in ("airborne", "impact"):
+        if args.command in ("airborne", "impact", "facade"):
             return cmd_measurement(args)
         if args.command == "building":
             return cmd_building(args)

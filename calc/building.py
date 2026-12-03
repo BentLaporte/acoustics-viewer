@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from .airborne import AirborneResult, compute_airborne
+from .facade import FacadeResult
 from .impact import ImpactResult, compute_impact
 from .installation import QUANTITIES, InstallationResult, Recording, compute_installation
 from .iso10052 import round_db
@@ -38,6 +39,9 @@ KINDS = ("airborne", "impact", "installation")
 # Quantities a requirement can be checked against (chosen per building and measurement type)
 AIRBORNE_BASES = {"w": "DnT,w", "wc": "DnT,w + C", "wctr": "DnT,w + Ctr"}
 IMPACT_BASES = {"w": "L'nT,w", "wci": "L'nT,w + C_I"}
+# façade: NBN S 01-400-1 / -3 require D_Atr = D2m,nT,w + Ctr (wctr, the default for façades);
+# D2m,A = D2m,nT,w + C for façades on a shared gallery
+FACADE_BASES = {"w": "D2m,nT,w", "wc": "D2m,nT,w + C", "wctr": "D2m,nT,w + Ctr"}
 # installation noise: chosen per measurement (stationary or transient installation)
 INSTALLATION_QUANTITIES = QUANTITIES          # 'laeq' -> 'LAeq,nT', 'lafmax' -> 'LAFmax,nT'
 
@@ -209,11 +213,11 @@ class Check:
 
 @dataclass
 class Evaluated:
-    kind: str                      # 'airborne' | 'impact' | 'installation'
+    kind: str                      # 'airborne' | 'impact' | 'installation' | 'facade'
     name: str
-    source_room: str               # tapping room for impact, installation room (may be '')
+    source_room: str               # tapping room for impact, installation room, façade (may be '')
     receiver_room: str
-    result: AirborneResult | ImpactResult | InstallationResult | None
+    result: AirborneResult | ImpactResult | InstallationResult | FacadeResult | None
     error: str | None = None
     comment: str = ""
     requirement: int | None = None
@@ -230,6 +234,12 @@ class Evaluated:
         return f"{core} ({self.comment})" if self.comment else core
 
     @property
+    def higher_is_better(self) -> bool:
+        """Sound insulation (airborne, façade): the requirement is a minimum. Impact and
+        installation noise are levels: the requirement is a maximum."""
+        return self.kind in ("airborne", "facade")
+
+    @property
     def ok(self) -> bool:
         return self.result is not None
 
@@ -242,7 +252,7 @@ class Evaluated:
 
     @property
     def basis_label(self) -> str:
-        return {"airborne": AIRBORNE_BASES, "impact": IMPACT_BASES,
+        return {"airborne": AIRBORNE_BASES, "impact": IMPACT_BASES, "facade": FACADE_BASES,
                 "installation": INSTALLATION_QUANTITIES}[self.kind][self.basis]
 
     @property
@@ -254,7 +264,7 @@ class Evaluated:
         if r is None or r.rating is None:
             return None
         w = r.rating.value
-        if self.kind == "airborne":
+        if self.higher_is_better:                    # airborne, façade: C and Ctr
             return w + {"w": 0, "wc": r.c, "wctr": r.ctr}[self.basis]
         return w + (r.ci if self.basis == "wci" else 0)
 
@@ -288,7 +298,7 @@ class Evaluated:
         value = self.assessed
         if value is None:
             return Check("no_result")
-        margin = value - self.requirement if self.kind == "airborne" \
+        margin = value - self.requirement if self.higher_is_better \
             else self.requirement - value
         if margin >= 0:
             return Check("complies", margin)
@@ -305,11 +315,11 @@ class Evaluated:
 
     @property
     def curve(self) -> np.ndarray | None:
-        """DnT (airborne) or L'nT (impact) per band, 100 ... 3150 Hz; None for installation
-        noise (a single A-weighted value)."""
+        """DnT (airborne), D2m,nT (façade) or L'nT (impact) per band, 100 ... 3150 Hz; None for
+        installation noise (a single A-weighted value)."""
         if self.result is None or self.kind == "installation":
             return None
-        return self.result.dnt if self.kind == "airborne" else self.result.lnt
+        return getattr(self.result, {"airborne": "dnt", "facade": "d2mnt", "impact": "lnt"}[self.kind])
 
     @property
     def value(self) -> int | None:
@@ -333,17 +343,22 @@ class Evaluated:
             missing = ", ".join(str(int(f)) for f in r.bands[~np.isfinite(self.curve)])
             notes.append(f"no rating: reverberation time missing at {missing} Hz")
         if r.n_limit:
-            side = "lower" if self.kind == "airborne" else "upper"
+            side = "lower" if self.higher_is_better else "upper"
             notes.append(f"{r.n_limit} band(s) within 6 dB of background ({side} limit)")
         counts = [len(v) for k, v in r.names.items() if k != "background"]
         if any(c > 1 for c in counts):
             notes.append("averaged over several files")
         if r.t20_used:
             notes.append(t20_note(r.t20_used))
+        if getattr(r, "t_assumed", False):           # façade without reverberation time
+            notes.append(T_ASSUMED_NOTE)
         return notes + flagged_notes(r.info) + window_notes(r.info) + self._rt_from_notes()
 
     def _rt_from_notes(self) -> list[str]:
         return [rt_from_note(self.rt_from)] if self.rt_from else []
+
+
+T_ASSUMED_NOTE = "reverberation time not measured: T = T0 = 0.5 s assumed (result is D2m)"
 
 
 def rt_from_note(rt_from: str) -> str:

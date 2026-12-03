@@ -1,11 +1,12 @@
 # Command line: `python -m calc`
 
-Run from the project folder with the virtual environment active. Five commands:
+Run from the project folder with the virtual environment active. Six commands:
 
 | Command | Does |
 |---|---|
 | `airborne` | DnT,w (C; Ctr) from the level files of a source room and a receiving room, the background and the reverberation time of the receiving room |
 | `impact` | L'nT,w (C_I) from tapping machine, background and reverberation time files of a receiving room |
+| `facade` | D2m,nT,w (C; Ctr) and D_Atr = D2m,nT,w + Ctr from the outdoor level 2 m in front of the façade (loudspeaker, global method), the receiving room, the background and optionally the reverberation time |
 | `installation` | L_Aeq,nT or L_AFmax,nT of service equipment (installation noise, ISO 10052 / NBN S 01-400-1) from level files, reverberation time files and optionally a background file |
 | `building` | evaluates every measurement of a building project file (`.json`); `--pdf` also writes the report |
 | `info` | what an SVL file contains: instrument, serial, date and time, levels or reverberation times |
@@ -20,6 +21,7 @@ to a file instead of the screen.
 python -m calc airborne --source A.L1.SVL --receiver B.L1.SVL --background C.L20.SVL --rt B.L15.SVL
 python -m calc airborne ... --rt-kind t20 --requirement 54 --basis wc --format json
 python -m calc impact --tapping B.L4.SVL --background C.L20.SVL --rt B.L11.SVL --requirement 58
+python -m calc facade --outdoor L3.SVL --receiver L1.SVL --background L2.SVL --requirement 31
 python -m calc installation --level L22.SVL --rt L15.SVL L16.SVL --background L39.SVL --requirement 30
 python -m calc installation --level L5.SVL@3-45 --rt L15.SVL --quantity lafmax --format json
 python -m calc building "projects/My building/My building.json" --format csv --output results.csv
@@ -29,7 +31,7 @@ python -m calc info A.L1.SVL B.L11.SVL --format json
 
 Several files after one option are averaged: `--receiver B.L1.SVL B.L2.SVL B.L3.SVL`
 
-Every level file (source, receiver, tapping, background, installation level) may carry a time window: `L34.SVL@0-4` uses only seconds 0 to 4 (end exclusive; `@5-` = from second 5 to the end), e.g. to leave a disturbance out of a background. The remarks name the part used. Project files store a window on a background file the same way.
+Every level file (source, outdoor, receiver, tapping, background, installation level) may carry a time window: `L34.SVL@0-4` uses only seconds 0 to 4 (end exclusive; `@5-` = from second 5 to the end), e.g. to leave a disturbance out of a background. The remarks name the part used. Project files store a window on a background file the same way.
 (levels: energy average per band; reverberation times: arithmetic mean per band).
 
 ## Options
@@ -45,6 +47,19 @@ Every level file (source, receiver, tapping, background, installation level) may
 | `--basis` | what the requirement is checked against. airborne: `w` = DnT,w (default), `wc` = DnT,w + C, `wctr` = DnT,w + Ctr. impact: `w` = L'nT,w (default), `wci` = L'nT,w + C_I |
 | `--format`, `--output` | see above |
 | `--strict` | exit status 1 if the requirement is not met or not conclusive |
+
+`facade`
+
+| Option | Meaning |
+|---|---|
+| `--outdoor`, `--receiver`, `--background` | level files of the outdoor level 2 m in front of the façade (L1,2m), of the receiving room and of its background. L1,2m and L2 may be measured one after the other |
+| `--rt` | optional reverberation time file(s) of the receiving room. Left out: T = T0 = 0.5 s is assumed in every band, so there is no correction and the result is effectively D2m (`result.reverberation_time_assumed`, and a remark) |
+| `--rt-kind`, `--format`, `--output`, `--strict` | as for `airborne` |
+| `--requirement DB` | required value in dB (at least) |
+| `--basis` | `wctr` = D_Atr = D2m,nT,w + Ctr (default: the quantity of NBN S 01-400-1 / -3), `wc` = D2m,nT,w + C (D2m,A, shared galleries), `w` = D2m,nT,w |
+
+The single-measurement command checks strictly (no NBN tolerance). For a building the façade
+tolerance will be 3 dB, 5 dB for receiving rooms under 25 m3 that are not bedrooms.
 
 `installation`
 
@@ -82,7 +97,7 @@ For `building` a measurement that cannot be calculated does not stop the others:
 
 ## JSON layout (schema_version 1)
 
-`airborne` and `impact` print one *measurement object*; `building` prints a *building object*
+`airborne`, `impact` and `facade` print one *measurement object*; `building` prints a *building object*
 that contains a list of them. A complete example with fabricated numbers:
 [`example-airborne.json`](example-airborne.json). Missing numbers are `null`, never NaN.
 Names are not changed without raising `schema_version`.
@@ -92,28 +107,30 @@ Names are not changed without raising `schema_version`.
 | Key | Type | Meaning |
 |---|---|---|
 | `schema_version` | int | 1 |
-| `kind` | `"airborne"` \| `"impact"` | |
+| `kind` | `"airborne"` \| `"impact"` \| `"facade"` | |
 | `name` | string | `airborne <source> to <receiver> (<comment>)`; `airborne` / `impact` for a single calculation |
-| `source_room` (airborne) or `tapping_room` (impact), `receiver_room`, `comment` | string | context (empty for single calculations) |
+| `source_room` (airborne), `tapping_room` (impact) or `facade` (façade), `receiver_room`, `comment` | string | context (empty for single calculations) |
 | `ok`, `error` | bool, string or null | `false` and the reason if it could not be calculated; the keys below are then empty |
 | `remarks` | list of strings | e.g. bands close to the background, averaged files |
-| `result.quantity` | `"DnT,w"` \| `"L'nT,w"` | |
+| `result.quantity` | `"DnT,w"` \| `"L'nT,w"` \| `"D2m,nT,w"` | |
 | `result.single_number_db` | int or null | the rating, null if a band has no reverberation time |
-| `result.C`, `result.Ctr` (airborne) / `result.CI` (impact) | int or null | spectrum adaptation terms |
+| `result.C`, `result.Ctr` (airborne, façade) / `result.CI` (impact) | int or null | spectrum adaptation terms |
 | `result.reference_curve_shift_db` | int | shift of the ISO 717 reference curve |
 | `result.unfavourable_deviation_sum_db` | number | at most `unfavourable_deviation_limit_db` (32.0) |
-| `result.reverberation_time_used` | `"t30"` \| `"t20"` \| `"edt"` | |
+| `result.reverberation_time_used` | `"t30"` \| `"t20"` \| `"edt"` \| `"assumed"` | `assumed`: façade without reverberation time |
+| `result.reverberation_time_assumed` (façade) | bool | `true`: T = T0 = 0.5 s assumed, the value is effectively D2m |
+| `result.D_Atr_db` (façade) | int or null | D_Atr = D2m,nT,w + Ctr, the quantity of the NBN façade requirement |
 | `result.bands_close_to_background` | int | bands within 6 dB of the background: limit values |
 | `requirement` | object or null | only if a requirement was given |
 | `requirement.compared_quantity` | string | e.g. `"DnT,w + C"` |
-| `requirement.direction`, `value_db` | `">="` (airborne) \| `"<="` (impact), int | |
+| `requirement.direction`, `value_db` | `">="` (airborne, façade) \| `"<="` (impact), int | |
 | `requirement.assessed_value_db` | int or null | the value that was compared |
 | `requirement.check` | `"complies"` \| `"tolerance"` \| `"fails"` \| `"inconclusive"` \| `"no_result"` | `tolerance`: complies only within the in-situ tolerance of NBN S 01-400 (building only); `inconclusive`: a failure that limit-value bands could change; a pass is always reliable |
 | `requirement.margin_db` | int or null | positive = better than required |
 | `requirement.tolerance_db` | int | NBN S 01-400-1 5.4 / 6.4 / 8.4: 2 dB (installation 1 dB), 4 dB (3 dB) for receiving rooms under 25 m3 that are not bedrooms; 0 = strict (single-measurement commands, or switched off) |
-| `uncertainty` | object or null | ISO 12999-1:2020 expanded uncertainty of the compared value; null without a rating |
+| `uncertainty` | object or null | ISO 12999-1:2020 expanded uncertainty of the compared value; null without a rating (and for façades, for now) |
 | `uncertainty.expanded_db`, `coverage_factor`, `situation` | number, number, `"B"` | U = k u, situation B (in situ, Table 3 / Table 5), k = 1 |
-| `files.<role>[]` | `{name, measured_at, instrument, serial}` | roles: `source`, `receiver`, `tapping`, `background`, `rt`; file names only; `measured_at` is ISO 8601 with two-second resolution |
+| `files.<role>[]` | `{name, measured_at, instrument, serial}` | roles: `source`, `outdoor`, `receiver`, `tapping`, `background`, `rt` (empty for a façade without reverberation time); file names only; `measured_at` is ISO 8601 with two-second resolution |
 | `bands_hz` | list of 16 ints | 100, 125, ..., 3150 |
 | `bands.*` | list of 16 numbers | per band, same order as `bands_hz` |
 
@@ -123,6 +140,10 @@ Names are not changed without raising `schema_version`.
 `reference_curve_unshifted_db`, `reference_curve_shifted_db`, `unfavourable_deviation_db`.
 For impact: `tapping_level_measured_db`, `background_level_db`, `tapping_level_corrected_db`,
 `background_correction`, `reverberation_time_s`, `standardized_impact_level_LnT_db`,
+`reference_curve_unshifted_db`, `reference_curve_shifted_db`, `unfavourable_deviation_db`.
+For façade: `outdoor_level_L1_2m_db`, `receiver_level_measured_db`, `background_level_db`,
+`receiver_level_corrected_db`, `background_correction`, `reverberation_time_s` (0.5 everywhere
+when assumed), `level_difference_D2m_db`, `standardized_level_difference_D2mnT_db`,
 `reference_curve_unshifted_db`, `reference_curve_shifted_db`, `unfavourable_deviation_db`.
 
 ### Installation object (`installation`)
@@ -171,7 +192,9 @@ measurements are stored under `"installation"`, each level file with its time wi
 ## Reading the numbers
 
 * Levels in dB, reverberation times in seconds, bands 100 to 3150 Hz (one-third octave).
-* `DnT = D + 10 lg(T/0.5)`, `L'nT = Li - 10 lg(T/0.5)`; ratings by ISO 717-1 / 717-2.
+* `DnT = D + 10 lg(T/0.5)`, `L'nT = Li - 10 lg(T/0.5)`, `D2m,nT = L1,2m - L2 + 10 lg(T/0.5)`;
+  ratings by ISO 717-1 / 717-2. Background correction of L2 for façades as for airborne sound
+  (ISO 16283-1 9.2, our choice).
 * A band with `background_correction == "limit"` is within 6 dB of the background: corrected by a
   fixed 1.3 dB, so it is only a limit value (airborne: DnT can only be higher, impact: L'nT can
   only be lower than shown).

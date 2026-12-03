@@ -98,7 +98,7 @@ viewer (dialog with level history: drag the time window; third overview section,
 empty) and report (section, page per measurement, switch `integrated_method_note`). The report
 title is now "Geluidsmetingen" (Bent's choice). Development moved from Cowork (Linux) to Claude
 Code on Windows; tests must pass on both, so compare paths as `Path` objects, not strings.
-Last test run (3 Dec 2026, Windows, `.venv` Python 3.13): 303 passed, 1 skipped.
+Last test run (3 Dec 2026, Windows, `.venv` Python 3.13): 309 passed, 1 skipped.
 Bent has the texts of NBN S 01-400-1:2022, NBN S 01-400-3:2026, the NBN S 01-400-2 draft (2012)
 and ISO 12999-1/-2:2020. Open from NBN S 01-400-1 8.2 (not done, needs Bent): installation noise
 may be background-corrected when it fails (max -2.2 dB, then an upper limit) and gets +5 dB for
@@ -154,4 +154,8 @@ Open items, in rough order:
    `gevelgeluid_bron_L3`, `gevelgeluid_ontvangst_L1`, `gevelgeluid_BG_L2` (16 Nov 2026);
    D2m,w (C; Ctr) = 37 (-2; -6), D_Atr = 31 dB. Done: `calc/facade.py` (`compute_facade`, rt
    optional: None = T0 assumed, `t_assumed`), `"facade": 3` in `calc/nbn.py`, `tests/test_facade.py`.
-   Next: CLI, building project, viewer, report (issue #1 plan steps 3-6).
+   CLI `python -m calc facade` (--rt optional, --basis default wctr = D_Atr; JSON kind
+   `facade` in docs/cli.md); `Evaluated` knows kind `facade` (`higher_is_better`, `FACADE_BASES`)
+   but the building project does not have façade measurements yet (`KINDS` unchanged).
+   Uncertainty for façades: None until Bent gives the ISO 12999-1 value for D2m,nT,w (+ Ctr).
+   Next: building project, viewer, report (issue #1 plan steps 4-6).
