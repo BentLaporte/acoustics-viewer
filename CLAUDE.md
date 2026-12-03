@@ -89,11 +89,13 @@ Real `.SVL` files live in `samples/` (git-ignored); `samples/README.md` lists th
 files skip. All of them are present on this laptop (Windows). SvanPC++ reference values are
 hard-coded in the tests, so no CSV files are needed.
 
-## Status (16 Oct 2026)
+## Status (3 Dec 2026)
 
 All six roadmap steps exist: band spectra, rating curve with deviations, impact + C_I, averaging
 over several files, whole-building comparison, Dutch PDF report with switches, command line.
-Installation noise (branch `installation-noise`) is in the calculation, CLI, building project,
+Work happens on `main` (feature branches are merged and deleted; installation noise and façade
+were merged on 3 Dec 2026). Façade sound insulation: see open item 6.
+Installation noise is in the calculation, CLI, building project,
 viewer (dialog with level history: drag the time window; third overview section, hidden when
 empty) and report (section, page per measurement, switch `integrated_method_note`). The report
 title is now "Geluidsmetingen" (Bent's choice). Development moved from Cowork (Linux) to Claude
