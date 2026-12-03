@@ -136,8 +136,8 @@ Open items, in rough order:
 4. Bent to review the Dutch terms in the report; band headers "1,25k" / "3,15k" wrap onto two
    lines in the per-band table.
 5. Optional: language switch (Dutch / English) for the report.
-6. Façade sound insulation (gevelgeluidisolatie), GitHub issue #1 (the repo is public: no
-   standard text in issues). Bent's choices (3 Dec 2026): global loudspeaker method, no element
+6. Façade sound insulation (gevelgeluidisolatie), GitHub issue #1, implemented and closed
+   3 Dec 2026 (the repo is public: no standard text in issues). Bent's choices (3 Dec 2026): global loudspeaker method, no element
    method; L1,2m recorded by walking along the façade at 2 m for about 30 s; rating
    D2m,nT,w (C; Ctr) per ISO 717-1, verdict on D_Atr = D2m,nT,w + Ctr; the required D_Atr is an
    input per measurement (Bent sets it in the study from LA,day / LA,night and the minimum; no
@@ -176,7 +176,8 @@ Open items, in rough order:
    Uncertainty for façades: None until Bent gives the ISO 12999-1 value for D2m,nT,w (+ Ctr).
    To do (needs Bent): review the Dutch façade wording in `report_text.py` (METHOD["facade"],
    METHOD_FACADE_T0, NOTE_FACADE*, RT_FACADE_ASSUMED, FACADE_HEAD, ROLE_TEXT["outdoor"]); look
-   at a real façade report and the viewer (screenshots were offscreen); then close issue #1.
+   at a real façade report and the viewer (screenshots were offscreen). These stay open
+   although issue #1 is closed.
    Limit-value notes (NOTE_LIMIT_* in report_text.py) name the kinds they are about via
    `limit_effect()` ("het luchtgeluid- of gevelgeluidresultaat te laag ..."); airborne +
    impact wording unchanged.
