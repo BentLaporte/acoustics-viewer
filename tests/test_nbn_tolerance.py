@@ -23,6 +23,13 @@ def test_tolerance_per_kind_and_room():
     assert is_small_room(24.9, False) and not is_small_room(24.9, True)
 
 
+def test_facade_tolerance():
+    # NBN S 01-400-1 Annex F.3 / NBN S 01-400-3 Annex M.3: 3 dB, 5 dB in small non-bedrooms
+    assert in_situ_tolerance("facade") == 3
+    assert in_situ_tolerance("facade", 20.0) == 5
+    assert in_situ_tolerance("facade", 20.0, bedroom=True) == 3
+
+
 def test_check_within_tolerance_is_its_own_pass():
     ev = example_airborne()                     # DnT,w compared with the requirement
     value = ev.assessed

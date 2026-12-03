@@ -8,14 +8,16 @@ most the tolerance worse than the requirement:
   airborne (D_A >= requirement - tolerance)       2 dB
   impact (L'nT,w <= requirement + tolerance)      2 dB
   installation noise (<= requirement + tolerance) 1 dB
+  façade (D_Atr >= requirement - tolerance)       3 dB  (-1 Annex F.3, -3 Annex M.3)
 
 For receiving rooms smaller than 25 m3 that are not bedrooms the tolerance is 2 dB larger
-(4, 4 and 3 dB). An unknown volume gets the normal tolerance: the safe side.
-NBN S 01-400-2 (schools, draft 2012) has 2 dB without the volume rule; not implemented.
+(4, 4, 3 and 5 dB). An unknown volume gets the normal tolerance: the safe side.
+NBN S 01-400-2 (schools, draft 2012) has 2 dB (façade: 3 dB, F.2) without the volume rule; not
+implemented.
 """
 from __future__ import annotations
 
-TOLERANCE_DB = {"airborne": 2, "impact": 2, "installation": 1}
+TOLERANCE_DB = {"airborne": 2, "impact": 2, "installation": 1, "facade": 3}
 SMALL_ROOM_M3 = 25.0
 SMALL_ROOM_EXTRA_DB = 2
 
