@@ -422,8 +422,6 @@ def cmd_building(args) -> int:
         on = {t.key for t in TOGGLES if getattr(args, f"on_{t.key}", False)}
         options = ReportOptions(**{k: (v or k in on) and k not in off for k, v in saved.items()},
                                 date=when)
-        if any(e.kind == "facade" for e in evs):
-            print("note: façade measurements are not in the PDF report yet", file=sys.stderr)
         try:
             build_pdf_report(project, evs, args.pdf, options)
         except OSError as exc:

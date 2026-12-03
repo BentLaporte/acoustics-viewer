@@ -133,12 +133,14 @@ def test_building_cli_json_text_csv(capsys, tmp_path):
 
 
 @needs_samples
-def test_pdf_leaves_facades_out_for_now_and_says_so(capsys, tmp_path):
+def test_building_pdf_includes_facades(capsys, tmp_path):
     pytest.importorskip("reportlab")
+    pypdf = pytest.importorskip("pypdf")
     path = tmp_path / "p.json"
     save_project(project(requirement=31), path)
     assert cli.main(["building", str(path), "--pdf", str(tmp_path / "r.pdf")]) == 0
-    assert "façade measurements are not in the PDF report yet" in capsys.readouterr().err
-    assert (tmp_path / "r.pdf").stat().st_size > 0
+    assert "not in the PDF" not in capsys.readouterr().err       # the temporary note is gone
+    first = pypdf.PdfReader(str(tmp_path / "r.pdf")).pages[0].extract_text()
+    assert "Gevelgeluidisolatie" in first
 
 

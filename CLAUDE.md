@@ -98,7 +98,7 @@ viewer (dialog with level history: drag the time window; third overview section,
 empty) and report (section, page per measurement, switch `integrated_method_note`). The report
 title is now "Geluidsmetingen" (Bent's choice). Development moved from Cowork (Linux) to Claude
 Code on Windows; tests must pass on both, so compare paths as `Path` objects, not strings.
-Last test run (3 Dec 2026, Windows, `.venv` Python 3.13): 328 passed, 1 skipped.
+Last test run (3 Dec 2026, Windows, `.venv` Python 3.13): 336 passed, 1 skipped.
 Bent has the texts of NBN S 01-400-1:2022, NBN S 01-400-3:2026, the NBN S 01-400-2 draft (2012)
 and ISO 12999-1/-2:2020. Open from NBN S 01-400-1 8.2 (not done, needs Bent): installation noise
 may be background-corrected when it fails (max -2.2 dB, then an upper limit) and gets +5 dB for
@@ -162,7 +162,18 @@ Open items, in rough order:
    room's RT files when there, else T0; NBN tolerance 3 / 5 dB. Viewer: "Add façade..."
    (`FacadeDialog`: façade label, receiving room, comment, basis, requirement, outdoor and
    receiver files), fourth overview section (hidden when empty; "Compared" column with the NBN
-   short names D_Atr / D2m,A, `FACADE_SHORT`), tab "Façade: D2m,nT per band" only when there are
-   façades, Set requirement has a façade row. The PDF still leaves façades out (CLI warns).
+   short names D_Atr / D2m,A, `FACADE_SHORT` in calc/building.py), tab "Façade: D2m,nT per
+   band" only when there are façades, Set requirement has a façade row. PDF report: section
+   "Gevelgeluidisolatie" (requirement cell names the basis), bars, D2m,nT curves, measurement
+   page like airborne (FACADE_HEAD, line "D_Atr = D2m,nT,w + Ctr = 31 dB", T = T0 line). Method
+   line DESCRIBES the method, never ISO 16283-3; the T = T0 deviation is always stated (method
+   line, reverberation time line, note NOTE_FACADE_T0), whatever the switches. Notes: quantity,
+   method (walking at 2 m, measured one after the other, background as airborne), tolerance
+   F.3, "no uncertainty for façades". Term switches C / Ctr cover façades; a façade's basis
+   term is always shown with requirements.
    Uncertainty for façades: None until Bent gives the ISO 12999-1 value for D2m,nT,w (+ Ctr).
-   Next: report (issue #1 plan step 6); Bent to look at the viewer (screenshots were offscreen).
+   To do (needs Bent): review the Dutch façade wording in `report_text.py` (METHOD["facade"],
+   METHOD_FACADE_T0, NOTE_FACADE*, RT_FACADE_ASSUMED, FACADE_HEAD, ROLE_TEXT["outdoor"]); look
+   at a real façade report and the viewer (screenshots were offscreen); then close issue #1.
+   Not yet: the remark texts in the limit-value notes still speak of "luchtgeluidresultaat"
+   only (they apply to façades the same way).

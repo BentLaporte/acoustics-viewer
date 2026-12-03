@@ -42,6 +42,8 @@ IMPACT_BASES = {"w": "L'nT,w", "wci": "L'nT,w + C_I"}
 # façade: NBN S 01-400-1 / -3 require D_Atr = D2m,nT,w + Ctr (wctr, the default for façades);
 # D2m,A = D2m,nT,w + C for façades on a shared gallery
 FACADE_BASES = {"w": "D2m,nT,w", "wc": "D2m,nT,w + C", "wctr": "D2m,nT,w + Ctr"}
+# the same quantities under the names NBN S 01-400 uses (viewer table, report)
+FACADE_SHORT = {"wctr": "D_Atr", "wc": "D2m,A", "w": "D2m,nT,w"}
 # installation noise: chosen per measurement (stationary or transient installation)
 INSTALLATION_QUANTITIES = QUANTITIES          # 'laeq' -> 'LAeq,nT', 'lafmax' -> 'LAFmax,nT'
 

@@ -200,7 +200,7 @@ def rating_chart(ev, reserve_mm: float = 0.0) -> bytes:
 
 def _rating_figure(ev, extra_height_mm: float = 0.0):
     above = ev.kind == "impact"
-    quantity = "L'nT" if above else "DnT"
+    quantity = {"impact": "L'nT", "facade": "D2m,nT"}.get(ev.kind, "DnT")
     rt = ev.rating
     curve = np.asarray(ev.curve, float)
     x = np.arange(len(BANDS))

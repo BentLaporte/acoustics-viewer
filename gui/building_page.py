@@ -8,7 +8,8 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from calc.building import (AIRBORNE_BASES, IMPACT_BASES, KINDS, Evaluated, Project, Room,
+from calc.building import (AIRBORNE_BASES, FACADE_SHORT, IMPACT_BASES, KINDS, Evaluated,
+                           Project, Room,
                            airborne_details_files, evaluate_project, impact_details_files,
                            load_project, save_project)
 from export.report_options import ReportOptions
@@ -28,8 +29,6 @@ CHECK_BG = {"complies": "#d5f5e3", "tolerance": "#eef6d5", "fails": "#f5b7b1",
             "inconclusive": "#fdebd0", "no_result": "#eaecee", "none": None}
 CHECK_FG = {"complies": "#1e8449", "tolerance": "#6b8e23", "fails": "#c0392b",
             "inconclusive": "#b9770e"}
-# the compared façade value under the names NBN S 01-400 uses (short enough for the table)
-FACADE_SHORT = {"wctr": "D_Atr", "wc": "D2m,A", "w": "D2m,nT,w"}
 
 
 def _cell(text, align=QtCore.Qt.AlignCenter, bg=None):

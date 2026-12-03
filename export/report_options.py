@@ -33,10 +33,10 @@ TOGGLES: tuple[Toggle, ...] = (
            tip="Requirement column, 'Voldoet' / 'Voldoet niet', margins, requirement line in the "
                "charts and the wording about requirements in the summary and notes. When off, "
                "nothing about requirements appears anywhere in the report."),
-    Toggle("term_c", "Adaptation term C (airborne)", "Results",
+    Toggle("term_c", "Adaptation term C (airborne, façade)", "Results",
            tip="Always shown while requirements are on and a requirement is checked against "
                "DnT,w + C."),
-    Toggle("term_ctr", "Adaptation term Ctr (airborne)", "Results",
+    Toggle("term_ctr", "Adaptation term Ctr (airborne, façade)", "Results",
            tip="Always shown while requirements are on and a requirement is checked against "
                "DnT,w + Ctr."),
     Toggle("term_ci", "Adaptation term C_I (impact)", "Results",

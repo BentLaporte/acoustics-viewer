@@ -27,7 +27,7 @@ from reportlab.pdfgen import canvas
 from reportlab.platypus import (BaseDocTemplate, Flowable, Frame, Image, KeepTogether,
                                 PageBreak, PageTemplate, Paragraph, Spacer, Table, TableStyle)
 
-from calc.building import (AIRBORNE_BASES, IMPACT_BASES, INSTALLATION_QUANTITIES,
+from calc.building import (AIRBORNE_BASES, FACADE_SHORT, IMPACT_BASES, INSTALLATION_QUANTITIES,
                            INTEGRATED_NOTE, Evaluated, Project, equipment_used, natural_key)
 from calc.colors import style_of
 from calc.installation import OCTAVE_THIRDS
@@ -75,7 +75,11 @@ def _register_fonts() -> None:
 
 
 # ----------------------------------------------------------------------------- text helpers
-_SUBSCRIPTS = [("LAFmax,nT", "L<sub>AFmax,nT</sub>"), ("LAeq,nT", "L<sub>Aeq,nT</sub>"),
+_SUBSCRIPTS = [("D2m,nT,w", "D<sub>2m,nT,w</sub>"), ("D2m,nT", "D<sub>2m,nT</sub>"),
+               ("D2m,A", "D<sub>2m,A</sub>"), ("D2m,w", "D<sub>2m,w</sub>"),
+               ("D2m", "D<sub>2m</sub>"), ("D_Atr", "D<sub>Atr</sub>"),
+               ("L1,2m", "L<sub>1,2m</sub>"),
+               ("LAFmax,nT", "L<sub>AFmax,nT</sub>"), ("LAeq,nT", "L<sub>Aeq,nT</sub>"),
                ("LAFmax", "L<sub>AFmax</sub>"), ("LAeq", "L<sub>Aeq</sub>"),
                ("DnT,w", "D<sub>nT,w</sub>"), ("L'nT,w", "L'<sub>nT,w</sub>"),
                ("DnT", "D<sub>nT</sub>"), ("L'nT", "L'<sub>nT</sub>"),
@@ -170,18 +174,22 @@ _BASIS_TERM = {"wc": "c", "wctr": "ctr", "wci": "ci"}
 
 
 def shown_terms(options: ReportOptions, project: Project, evs: list, kind: str) -> set:
-    """Which adaptation terms ('c', 'ctr' for airborne, 'ci' for impact) the report shows.
+    """Which adaptation terms ('c', 'ctr' for airborne and façade, 'ci' for impact) the report
+    shows.
 
     A term that a requirement is checked against (basis DnT,w + C, ...) is always shown while
     requirements are in the report: the check would otherwise rest on a number the reader
-    cannot see."""
+    cannot see. A façade has its basis per measurement (default D_Atr: Ctr is then shown)."""
     wanted = {"c": options.term_c, "ctr": options.term_ctr, "ci": options.term_ci}
-    allowed = {"c", "ctr"} if kind == "airborne" else {"ci"}
+    allowed = {"c", "ctr"} if kind in ("airborne", "facade") else {"ci"}
     terms = {t for t in allowed if wanted[t]}
-    if options.requirements and any(e.requirement is not None for e in evs if e.kind == kind):
-        basis = project.airborne_basis if kind == "airborne" else project.impact_basis
-        if _BASIS_TERM.get(basis) in allowed:
-            terms.add(_BASIS_TERM[basis])
+    checked = [e for e in evs if e.kind == kind and e.requirement is not None]
+    if options.requirements and checked:
+        if kind == "facade":
+            bases = {e.basis for e in checked}
+        else:
+            bases = {project.airborne_basis if kind == "airborne" else project.impact_basis}
+        terms |= {_BASIS_TERM[b] for b in bases if _BASIS_TERM.get(b) in allowed}
     return terms
 
 
@@ -267,7 +275,7 @@ def _check_cell(ev: Evaluated, st: dict):
 def _requirement_text(ev: Evaluated) -> str:
     if ev.requirement is None:
         return ""
-    sign = "\u2265" if ev.kind == "airborne" else "\u2264"
+    sign = "\u2265" if ev.higher_is_better else "\u2264"
     return f"{sign} {ev.requirement} dB"
 
 
@@ -275,13 +283,16 @@ def _overview_table(evs: list, kind: str, project: Project, options: ReportOptio
                     st: dict) -> Table:
     """The results table of one kind. Columns follow the options: the adaptation terms that are
     switched off and the requirement and check columns (requirements off) are left out."""
-    airborne = kind == "airborne"
+    airborne = kind in ("airborne", "facade")          # façade: the same columns as airborne
+    facade = kind == "facade"
     installation = kind == "installation"
     terms = shown_terms(options, project, evs, kind) if not installation else set()
     # (key, header, width in mm; None = shares what is left, name 55 % and remarks 45 %)
     if installation:            # one value; LAeq,nT or LAFmax,nT is chosen per measurement
         cols = [("name", T.COL_MEASUREMENT_IMPACT, None), ("value", T.COL_VALUE, 14),
                 ("quantity", T.COL_QUANTITY, 19)]
+    elif facade:
+        cols = [("name", T.COL_MEASUREMENT_FACADE, None), ("value", "D2m,nT,w", 15)]
     else:
         cols = [("name", T.COL_MEASUREMENT if airborne else T.COL_MEASUREMENT_IMPACT, None),
                 ("value", "DnT,w" if airborne else "L'nT,w", 13)]
@@ -291,13 +302,13 @@ def _overview_table(evs: list, kind: str, project: Project, options: ReportOptio
     elif "ci" in terms:
         cols += [("ci", "C_I", 8)]
     if options.requirements:
-        if installation:
+        if installation or facade:                # quantity per measurement: in the cell
             req_head = T.COL_REQUIREMENT_PLAIN
         else:
             basis = (AIRBORNE_BASES[project.airborne_basis] if airborne
                      else IMPACT_BASES[project.impact_basis])
             req_head = T.COL_REQUIREMENT.format(basis=basis)
-        cols += [("req", req_head, 18 if installation else 26 if airborne else 24),
+        cols += [("req", req_head, 18 if installation else 33 if facade else 26 if airborne else 24),
                  ("check", T.COL_CHECK, 30)]
     if options.measurement_remarks:
         cols += [("remarks", T.COL_REMARKS, None)]
@@ -317,7 +328,10 @@ def _overview_table(evs: list, kind: str, project: Project, options: ReportOptio
             value = getattr(r, term, None) if r else None
             cells[key] = Paragraph(minus(value) if value is not None else "-", st["cellc"])
         cells["quantity"] = Paragraph(mk(ev.basis_label), st["cellc"])
-        cells["req"] = Paragraph(_requirement_text(ev), st["cellc"])
+        req = _requirement_text(ev)
+        if facade and req:                          # e.g. 'D2m,nT,w + Ctr >= 31 dB'
+            req = f"{ev.basis_label} {req}"
+        cells["req"] = Paragraph(mk(req), st["cellc"])
         cells["check"], bg = _check_cell(ev, st)
         cells["remarks"] = Paragraph(
             txt("; ".join(T.note_text(n) for n in notes_shown(ev, options))), st["small"])
@@ -355,9 +369,14 @@ def method_lines(evs: list, options: ReportOptions) -> list[str]:
     Installation noise measured with the integrated method deviates from ISO 10052 6.3.4: the
     line names the deviation, or, when the 'integrated method' remark is switched off, it does
     not claim ISO 10052 as the measurement method (only its formulas)."""
-    kinds = [k for k in ("airborne", "impact", "installation") if any(e.kind == k for e in evs)]
+    kinds = [k for k in ("airborne", "impact", "installation", "facade")
+             if any(e.kind == k for e in evs)]
     lines = []
     for kind in kinds:
+        if kind == "facade":                         # T = T0 assumed: a deviation, always stated
+            assumed = any(e.ok and e.result.t_assumed for e in evs if e.kind == "facade")
+            lines.append(T.METHOD[kind] + (T.METHOD_FACADE_T0 if assumed else ""))
+            continue
         if kind != "installation":
             lines.append(T.METHOD[kind])
             continue
@@ -394,12 +413,16 @@ def _title_block(project: Project, evs: list, date: dt.date, options: ReportOpti
     kinds = {e.kind for e in evs}
     # airborne and impact use the project's choice, with T30 completed by T20 per band where a
     # file has no T30 (calc.measurements.load_rt_fallback); installation noise likewise
-    insulation = [e for e in evs if e.kind in ("airborne", "impact")]
+    # a façade with reverberation time files counts as insulation; without, it has its own line
+    insulation = [e for e in evs if e.kind in ("airborne", "impact")
+                  or (e.kind == "facade" and not (e.ok and e.result.t_assumed))]
     fallback = any(e.ok and e.result.t20_used for e in insulation)
     rt = [T.RT_TEXT[project.rt_kind] + (T.RT_T20_FALLBACK if fallback else "")] \
         if insulation or not kinds else []
     if "installation" in kinds and not fallback:      # with the fallback the line says it all
         rt.append(T.RT_INSTALLATION)
+    if any(e.ok and e.result.t_assumed for e in evs if e.kind == "facade"):
+        rt.append(T.RT_FACADE_ASSUMED)
     # reverberation time of another room: a deviation, stated here whatever the switches
     receivers = {e.receiver_room for e in evs if e.ok}
     borrowed = [T.RT_BORROWED_ITEM.format(room=r.name, source=r.rt_from)
@@ -416,6 +439,9 @@ def _title_block(project: Project, evs: list, date: dt.date, options: ReportOpti
     quantities = sorted({e.basis_label for e in evs if e.kind == "installation"})
     if quantities:
         basis.append(f"{T.KIND_WORD['installation']}: {' / '.join(quantities)}")
+    bases = sorted({e.basis_label for e in evs if e.kind == "facade"})
+    if bases:
+        basis.append(f"{T.KIND_WORD['facade']}: {' / '.join(bases)}")
     if options.requirements and any(e.requirement is not None for e in evs) and basis:
         facts.append((T.FACT_BASIS, mk("; ".join(basis))))
     rows = [[Paragraph(f"<b>{k}</b>", st["body"]), Paragraph(v, st["body"])] for k, v in facts]
@@ -488,6 +514,15 @@ def _notes(evs: list, project: Project, options: ReportOptions, st: dict) -> lis
                         "(lager is beter). " +
                         ("C_I is de spectrumaanpassingsterm (100 tot 2500 Hz). " if ci else "") +
                         "De beoordeling gebeurt volgens ISO 717-2."))
+    facades = [e for e in evs if e.kind == "facade"]
+    if facades:
+        names = [n for k, n in (("c", "C"), ("ctr", "Ctr"))
+                 if k in shown_terms(options, project, evs, "facade")]
+        terms = "" if "airborne" in kinds else " " + _term_sentence(names).strip()
+        items.append(mk(T.NOTE_FACADE + terms))
+        items.append(mk(T.NOTE_FACADE_METHOD))
+        if any(e.ok and e.result.t_assumed for e in facades):     # a deviation: always stated
+            items.append(mk(T.NOTE_FACADE_T0))
     installation = [e for e in evs if e.kind == "installation"]
     if installation:
         items.append(mk(T.NOTE_INSTALLATION))
@@ -499,13 +534,18 @@ def _notes(evs: list, project: Project, options: ReportOptions, st: dict) -> lis
     nbn = any(e.tolerance for e in checked)
     if options.requirements and nbn:
         items.append(mk(T.NOTE_TOLERANCE))
+        if any(e.tolerance for e in checked if e.kind == "facade"):
+            items.append(mk(T.NOTE_TOLERANCE_FACADE))
     if options.uncertainty and any(e.uncertainty is not None for e in evs):
-        items.append(T.NOTE_UNCERTAINTY)
+        items.append(T.NOTE_UNCERTAINTY + (T.NOTE_UNCERTAINTY_FACADE if facades else ""))
         if options.requirements and checked:
             items.append(T.NOTE_UNCERTAINTY_CHECK_NBN if nbn else T.NOTE_UNCERTAINTY_CHECK)
     limit = [e for e in evs if e.ok and e.result.n_limit]
     if options.requirements:
-        if any(e.requirement is not None for e in evs):
+        others = any(e.requirement is not None for e in evs if e.kind in ("airborne", "impact"))
+        if any(e.requirement is not None for e in facades):
+            items.append(T.NOTE_FACADE_REQUIREMENT + ("" if others else T.NOTE_MARGIN))
+        if others:
             items.append("Luchtgeluidresultaten moeten minstens gelijk zijn aan de eis en "
                          "contactgeluidresultaten hoogstens gelijk aan de eis. De marge is het "
                          "verschil in dB (positief = beter dan de eis).")
@@ -581,8 +621,11 @@ def _bar_charts(evs: list, colors: dict, project: Project, kind: str, options: R
                 st: dict) -> list:
     if not evs:
         return []
-    if kind == "installation":                  # the quantity is per measurement: in the label
+    per_measurement = kind == "installation" or (kind == "facade" and options.requirements)
+    if per_measurement:                          # the quantity is per measurement
         shown = " / ".join(sorted({e.basis_label for e in evs}))
+    elif kind == "facade":
+        shown = "D2m,nT,w"
     else:
         basis = (AIRBORNE_BASES[project.airborne_basis] if kind == "airborne"
                  else IMPACT_BASES[project.impact_basis])
@@ -591,8 +634,11 @@ def _bar_charts(evs: list, colors: dict, project: Project, kind: str, options: R
         shown = basis if options.requirements else quantity
     title = f"{T.KIND_TITLE[kind]} \u2013 {shown}"
 
+    mixed = len({e.basis_label for e in evs}) > 1
+
     def label(e):
-        return f"{e.basis_label}: {e.label}" if kind == "installation" else e.label
+        return f"{e.basis_label}: {e.label}" if per_measurement and mixed or \
+            kind == "installation" else e.label
 
     story = []
     for start in range(0, len(evs), BARS_PER_CHART):
@@ -610,7 +656,7 @@ def _curves_section(evs: list, colors: dict, dashed: dict, kind: str, options: R
     ok = [e for e in evs if e.ok]
     if not ok:
         return []
-    name = "DnT" if kind == "airborne" else "L'nT"
+    name = {"airborne": "DnT", "impact": "L'nT", "facade": "D2m,nT"}[kind]
     story = [PageBreak(), Paragraph(mk(T.CURVES_HEAD[kind]), st["h1"])]
     png = charts.curves_chart([(e.label, colors[id(e)], dashed[id(e)], e.curve,
                                 e.result.status == "limit") for e in ok], f"{name} [dB]",
@@ -723,8 +769,8 @@ def _room_cells(ev: Evaluated, project: Project, cache: PhotoCache, st: dict,
     one list of flowables per room; [] when neither room has a photo."""
     wanted = [(T.ROOM_LABEL["receiver"], ev.receiver_room)]
     if ev.source_room:
-        wanted.insert(0, (T.ROOM_LABEL["tapping" if ev.kind == "impact" else "source"],
-                          ev.source_room))
+        role = {"impact": "tapping", "facade": "facade"}.get(ev.kind, "source")
+        wanted.insert(0, (T.ROOM_LABEL[role], ev.source_room))
     cells, any_photo = [], False
     for label, name in wanted:
         room = project.room(name)
@@ -813,7 +859,7 @@ def _file_lines(ev: Evaluated, st: dict, dates: bool = True) -> list:
     if ev.kind == "installation":         # level files first, then background and reverberation
         roles = [k for k in ("level", "background", "rt") if k in ev.result.info]
     else:
-        roles = list(ev.result.names)
+        roles = [k for k, v in ev.result.names.items() if v]
     rows = [[Paragraph(f"<b>{ROLE_TEXT[k]}</b>", st["small"]),
              Paragraph(_file_text(ev, k, dates), st["small"])] for k in roles]
     # wide enough for 'Contactgeluiddrukniveaus ontvangstruimte' on one line
@@ -956,7 +1002,8 @@ def _installation_page(ev: Evaluated, color: str, project: Project, options: Rep
 def _detail_page(ev: Evaluated, color: str, project: Project, options: ReportOptions,
                  terms: set, st: dict, cache: PhotoCache | None = None) -> list:
     r, rt = ev.result, ev.rating
-    airborne = ev.kind == "airborne"
+    airborne = ev.kind in ("airborne", "facade")        # façade: the columns of airborne
+    facade = ev.kind == "facade"
     name = T.display_name(ev)
     story = [PageBreak(), Paragraph(txt(name[0].upper() + name[1:]), st["h1"])]
     # result line: the quantity and the adaptation terms that are switched on
@@ -967,16 +1014,20 @@ def _detail_page(ev: Evaluated, color: str, project: Project, options: ReportOpt
     else:
         shown = [(n, v) for k, n, v in (("c", "C", r.c), ("ctr", "Ctr", r.ctr)) if k in terms] \
             if airborne else [("C_I", r.ci)] if "ci" in terms else []
-        quantity = "DnT,w" if airborne else "L'nT,w"
+        quantity = "D2m,nT,w" if facade else "DnT,w" if airborne else "L'nT,w"
         if shown:
             big = mk(f"{quantity} ({'; '.join(n for n, _ in shown)}) = {rt.value} "
                      f"({'; '.join(minus(v) for _, v in shown)}) dB")
         else:
             big = mk(f"{quantity} = {rt.value} dB")
         shift = f"{rt.shift:+d}".replace("-", "\u2212")
-        detail = T.DETAIL_SHIFT.format(shift=shift, sum=num(rt.unfavourable_sum),
-                                       t=r.t_kind.upper())
+        t = T.DETAIL_T_ASSUMED if getattr(r, "t_assumed", False) else r.t_kind.upper()
+        detail = T.DETAIL_SHIFT.format(shift=shift, sum=num(rt.unfavourable_sum), t=t)
     left = [Paragraph(big, st["big"])]
+    if facade and rt is not None and ev.basis != "w":       # e.g. D_Atr = D2m,nT,w + Ctr = 31 dB
+        left.append(Paragraph(mk(T.DETAIL_FACADE_ASSESSED.format(
+            short=FACADE_SHORT[ev.basis], basis=ev.basis_label, value=minus(ev.assessed))),
+            st["body"]))
     if detail:
         left.append(Paragraph(detail, st["small"]))
     method = T.DETAIL_EVALUATION[ev.kind]                                   # 16283 clause 14
@@ -990,7 +1041,7 @@ def _detail_page(ev: Evaluated, color: str, project: Project, options: ReportOpt
 
     # values per band
     lim = r.status == "limit"
-    head = T.AIRBORNE_HEAD if airborne else T.IMPACT_HEAD
+    head = T.FACADE_HEAD if facade else T.AIRBORNE_HEAD if airborne else T.IMPACT_HEAD
     widths = [15.8] * 11 if airborne else [19.3] * 9
     rows = [[Paragraph(head_text(h), st["colhead"]) for h in head]]
     extra = []
@@ -1022,7 +1073,8 @@ def _detail_page(ev: Evaluated, color: str, project: Project, options: ReportOpt
     extra.append(("BOTTOMPADDING", (0, 1), (-1, -1), 0.8))
     caption = T.DETAIL_CORRECTION
     if lim.any():
-        caption += " " + T.DETAIL_LIMIT.format(quantity="DnT" if airborne else "L'nT",
+        caption += " " + T.DETAIL_LIMIT.format(quantity="D2m,nT" if facade else
+                                               "DnT" if airborne else "L'nT",
                                                sign=T.LIMIT_PREFIX[ev.kind])
     # table and its caption stay together: never a table split over two pages
     story.append(KeepTogether([_table(rows, widths, st, extra=extra), Spacer(1, 1.5 * mm),
@@ -1034,7 +1086,7 @@ def _detail_page(ev: Evaluated, color: str, project: Project, options: ReportOpt
 
 
 # ----------------------------------------------------------------------------- main entry
-REPORT_KINDS = ("airborne", "impact", "installation")
+REPORT_KINDS = ("airborne", "impact", "installation", "facade")
 
 
 def build_pdf_report(project: Project, evaluated: list, path, options: ReportOptions | None = None,
@@ -1053,12 +1105,11 @@ def build_pdf_report(project: Project, evaluated: list, path, options: ReportOpt
     colors, dashed = {}, {}
     for i, e in enumerate(evaluated):          # same colour per measurement as in the viewer
         colors[id(e)], dashed[id(e)] = style_of(i)
-    # façade measurements get their own section later (issue #1); until then they are left
-    # out rather than shown with the layout of another kind (the CLI says so)
     evs = [e for e in evaluated if (e.kind, e.name) not in hidden and e.kind in REPORT_KINDS]
     air = [e for e in evs if e.kind == "airborne"]
     imp = [e for e in evs if e.kind == "impact"]
     ins = [e for e in evs if e.kind == "installation"]
+    fac = [e for e in evs if e.kind == "facade"]
 
     story = _title_block(project, evs, date, options, st)
     if options.summary:
@@ -1072,6 +1123,9 @@ def build_pdf_report(project: Project, evaluated: list, path, options: ReportOpt
     if ins:
         story += [Paragraph(T.SECTION_INSTALLATION, st["h1"]),
                   _overview_table(ins, "installation", project, options, st)]
+    if fac:
+        story += [Paragraph(T.SECTION_FACADE, st["h1"]),
+                  _overview_table(fac, "facade", project, options, st)]
     if options.notes:
         story += _notes(evs, project, options, st)
     if options.equipment:
@@ -1085,8 +1139,10 @@ def build_pdf_report(project: Project, evaluated: list, path, options: ReportOpt
         story += _bar_charts(air, colors, project, "airborne", options, st)
         story += _bar_charts(imp, colors, project, "impact", options, st)
         story += _bar_charts(ins, colors, project, "installation", options, st)
+        story += _bar_charts(fac, colors, project, "facade", options, st)
         story += _curves_section(air, colors, dashed, "airborne", options, st)
         story += _curves_section(imp, colors, dashed, "impact", options, st)
+        story += _curves_section(fac, colors, dashed, "facade", options, st)
         if options.per_measurement_pages:
             photos = cache if options.room_photos else None
             for e in evs:

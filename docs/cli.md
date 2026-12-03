@@ -188,7 +188,7 @@ Façade measurements are stored under `"facade"` (only when there are any): `rec
 `facade` (a label such as `front`, not a room), `comment`, `requirement`, `basis` (`wctr`,
 `wc` or `w`, per measurement; default `wctr` = D_Atr), `outdoor_files`, `receiver_files`. They
 use the reverberation time files of the receiving room when it has any, otherwise T = T0 is
-assumed. The PDF report does not show façade measurements yet.
+assumed.
 
 ### `info` output (JSON)
 
