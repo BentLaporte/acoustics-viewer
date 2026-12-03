@@ -185,6 +185,21 @@ DETAIL_INSTALL_OVER = ("Minder dan 6 dB boven het achtergrondgeluiddrukniveau: d
                       "overschat (ISO 10052, 6.2.1).")
 DETAIL_INSTALL_NO_BG = ("Achtergrondgeluiddrukniveau niet gemeten: niet gecontroleerd of de "
                         "waarde overschat is.")
+# bands close to the background (limit values, ISO 16283-1/-2 clause 14): {effect} names the
+# results the note is about, see limit_effect()
+NOTE_LIMIT_INCONCLUSIVE = (
+    "Niet conclusief: een of meer tertsbanden liggen dicht bij het achtergrondgeluiddrukniveau "
+    "(6 dB of minder erboven). Zo'n band wordt gecorrigeerd met een vaste 1,3 dB en is slechts "
+    "een grenswaarde, waardoor {effect} kan uitvallen. Of aan de eis voldaan is, kan niet met "
+    "zekerheid worden vastgesteld.")
+NOTE_LIMIT_NO_EFFECT = (
+    "Banden die dicht bij het achtergrondgeluiddrukniveau liggen (6 dB of minder erboven) worden "
+    "gecorrigeerd met een vaste 1,3 dB en zijn slechts grenswaarden; ze hebben het resultaat van "
+    "de metingen waarin ze voorkomen niet be\u00efnvloed.")
+NOTE_LIMIT_NEUTRAL = (
+    "Banden die dicht bij het achtergrondgeluiddrukniveau liggen (6 dB of minder erboven) worden "
+    "gecorrigeerd met een vaste 1,3 dB en zijn slechts grenswaarden (gearceerd in de tabellen). "
+    "Ze kunnen {effect} doen uitvallen.")
 # remarks per measurement switched off: the notes name what the standards require
 FALLBACK_LIMIT = ("Metingen met tertsbanden die slechts een grenswaarde zijn (6 dB of minder boven "
                   "het achtergrondgeluiddrukniveau): {names}.")
@@ -273,6 +288,22 @@ def summary_counts(n_air: int, n_imp: int) -> str:
     parts = ([f"{n_air} luchtgeluid"] if n_air else []) + ([f"{n_imp} contactgeluid"]
                                                            if n_imp else [])
     return f"{n_air + n_imp} {'meting' if n_air + n_imp == 1 else 'metingen'} ({', '.join(parts)})."
+
+
+def limit_effect(kinds) -> str:
+    """What limit-value bands can do to the results of these kinds of measurement:
+    sound insulation (airborne, façade) can only be too low, impact sound only too high.
+    {'airborne', 'facade', 'impact'} -> 'het luchtgeluid- of gevelgeluidresultaat te laag of
+    het contactgeluidresultaat te hoog'."""
+    low = [w for k, w in (("airborne", "luchtgeluid"), ("facade", "gevelgeluid")) if k in kinds]
+    parts = []
+    if low:                                   # 'luchtgeluid- of gevelgeluidresultaat'
+        parts.append("het " + "- of ".join(low) + "resultaat te laag")
+    if "impact" in kinds:
+        parts.append("het contactgeluidresultaat te hoog")
+    if not parts:                             # not expected: the general wording
+        return "het luchtgeluidresultaat te laag of het contactgeluidresultaat te hoog"
+    return " of ".join(parts)
 
 
 def count_metingen(n: int) -> str:

@@ -123,3 +123,37 @@ def test_symbols_get_subscripts():
     assert mk("D_Atr = D2m,nT,w + Ctr") == "D<sub>Atr</sub> = D<sub>2m,nT,w</sub> + C<sub>tr</sub>"
     assert mk("L1,2m") == "L<sub>1,2m</sub>" and mk("D2m,A") == "D<sub>2m,A</sub>"
     assert mk("D2m") == "D<sub>2m</sub>"
+
+
+# --- notes about bands close to the background (limit values) ----------------------------
+def test_limit_effect_names_the_kinds_in_the_note():
+    assert T.limit_effect({"airborne", "impact"}) == \
+        "het luchtgeluidresultaat te laag of het contactgeluidresultaat te hoog"   # as before
+    assert T.limit_effect({"facade"}) == "het gevelgeluidresultaat te laag"
+    assert T.limit_effect({"airborne", "facade", "impact"}) == \
+        "het luchtgeluid- of gevelgeluidresultaat te laag of het contactgeluidresultaat te hoog"
+
+
+def _fake(status, requirement, kind):
+    from types import SimpleNamespace as NS
+    return NS(kind=kind, ok=True, requirement=requirement, check=NS(status=status),
+              uncertainty=None, tolerance=0, basis="wctr",
+              result=NS(n_limit=2, t_assumed=False,
+                        names={"receiver": ["B.SVL"], "background": ["C.SVL"]}))
+
+
+def _note_texts(evs, options):
+    from export.pdf_report import _notes, styles
+    return " ".join(getattr(f, "text", "") for f in _notes(evs, Project(name="x"), options, styles()))
+
+
+def test_limit_notes_mention_facades():
+    on, off = ReportOptions(), ReportOptions(requirements=False)
+    text = _note_texts([_fake("inconclusive", 31, "facade")], on)
+    assert "Niet conclusief: een of meer tertsbanden" in text
+    assert "het gevelgeluidresultaat te laag kan uitvallen" in text
+    assert "contactgeluid" not in text.split("Niet conclusief")[1]    # only the kinds concerned
+    text = _note_texts([_fake("none", None, "facade"), _fake("complies", 50, "airborne")], off)
+    assert "Ze kunnen het luchtgeluid- of gevelgeluidresultaat te laag doen uitvallen." in text
+    text = _note_texts([_fake("complies", 31, "facade")], on)          # a reliable pass
+    assert "niet be\u00efnvloed" in text

@@ -553,22 +553,16 @@ def _notes(evs: list, project: Project, options: ReportOptions, st: dict) -> lis
             items.append(T.NOTE_INSTALL_REQUIREMENT)
         if any(e.check.status == "inconclusive" for e in installation):
             items.append(T.NOTE_INSTALL_INCONCLUSIVE)
-        if any(e.check.status == "inconclusive" for e in evs):
-            items.append("Niet conclusief: een of meer tersbanden liggen dicht bij het "
-                         "achtergrondgeluiddrukniveau (6 dB of minder erboven). Zo'n band wordt "
-                         "gecorrigeerd met een vaste 1,3 dB en is slechts een grenswaarde, "
-                         "waardoor het luchtgeluidresultaat te laag of het contactgeluidresultaat "
-                         "te hoog kan uitvallen. Of aan de eis voldaan is, kan niet met zekerheid "
-                         "worden vastgesteld.")
+        doubtful = [e for e in evs if e.check.status == "inconclusive"]
+        if doubtful:
+            effect = T.limit_effect({e.kind for e in doubtful})
+            items.append(T.NOTE_LIMIT_INCONCLUSIVE.format(effect=effect))
         elif limit and all(e.check.status in ("complies", "tolerance", "fails") for e in limit):
-            items.append("Banden die dicht bij het achtergrondgeluiddrukniveau liggen (6 dB of minder "
-                         "erboven) worden gecorrigeerd met een vaste 1,3 dB en zijn slechts "
-                         "grenswaarden; ze hebben het resultaat van de metingen waarin ze "
-                         "voorkomen niet be\u00efnvloed.")
+            items.append(T.NOTE_LIMIT_NO_EFFECT)
         elif limit:
-            items.append(_LIMIT_NEUTRAL)
+            items.append(_limit_neutral(limit))
     elif limit:
-        items.append(_LIMIT_NEUTRAL)
+        items.append(_limit_neutral(limit))
     if any(e.ok and any(len(v) > 1 for k, v in e.result.names.items() if k != "background")
            for e in evs):
         items.append("Waar meerdere meetposities zijn gebruikt, zijn de geluiddrukniveaus energetisch "
@@ -611,10 +605,9 @@ def _remark_fallbacks(evs: list, options: ReportOptions) -> list[str]:
     return [txt(t) for t in out]
 
 
-_LIMIT_NEUTRAL = ("Banden die dicht bij het achtergrondgeluiddrukniveau liggen (6 dB of minder erboven) "
-                  "worden gecorrigeerd met een vaste 1,3 dB en zijn slechts grenswaarden "
-                  "(gearceerd in de tabellen). Ze kunnen het luchtgeluidresultaat te laag of het "
-                  "contactgeluidresultaat te hoog doen uitvallen.")
+def _limit_neutral(limit: list) -> str:
+    """The limit-value note without a claim about compliance, for the kinds that have them."""
+    return T.NOTE_LIMIT_NEUTRAL.format(effect=T.limit_effect({e.kind for e in limit}))
 
 
 def _bar_charts(evs: list, colors: dict, project: Project, kind: str, options: ReportOptions,
